@@ -1,0 +1,10 @@
+build/
+*.o
+*.elf
+*.dol
+*.rel
+*.iso
+*.rvz
+# Lo que sale de un juego no se sube.
+salida/
+!banco/salida/

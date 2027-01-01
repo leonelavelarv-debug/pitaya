@@ -1,0 +1,61 @@
+# Pitaya
+
+Compilador propio de PowerPC (GameCube y Wii) a ARM64, hecho para el Cortex-A53 de la **Anbernic RG35XX H**.
+Lee el `main.dol` de tu disco y escribe código máquina directamente: no pasa por C++ ni usa clang para el juego.
+
+No contiene código, datos ni imágenes de Nintendo.
+
+## Estado (0.1.0)
+
+| Parte | Estado |
+|---|---|
+| Traductor completo: enteros, decimales, parejas, saltos, tablas, llamadas por puntero | Hecho |
+| Reordenador para el Cortex-A53 | Hecho |
+| Salida: un objeto ELF de ARM64, listo para enlazar | Hecho |
+| Pruebas: programas al azar contra un intérprete, y funciones en C | Pasan en la PC, con un emulador |
+| Medición en la consola (`banco/`) | Falta: hay que ejecutarla |
+| Un juego real | **Todavía no.** Falta conectarlo con un motor; ver [docs/DISENO.md](docs/DISENO.md) |
+
+Con 64 funciones de prueba, frente a la traducción actual de biznaga-skyward (WiiCompiled con páginas de 4 KiB y
+decimales compactos), las dos con el mismo resultado en memoria:
+
+| | Como ahora | Pitaya, memoria de WiiCompiled | Pitaya, memoria en su dirección |
+|---|---|---|---|
+| Instrucciones ejecutadas (11 vueltas) | 243 919 | 182 920 | 173 441 |
+| Ciclos que calcula llvm-mca para el Cortex-A53 (2 vueltas) | 63 840 | 43 584 | 40 966 |
+| Tamaño del código | 66 488 bytes | 38 620 bytes | 37 212 bytes |
+
+Los ciclos son un cálculo sin fallos de caché ni de predicción de saltos. Son funciones de prueba, no del juego.
+
+## Compilar (WSL)
+
+```bash
+sudo apt install -y g++ cmake clang lld llvm python3
+cmake -B build && cmake --build build
+```
+
+## Probar sin juego
+
+```bash
+bash pruebas/probar.sh
+```
+
+## Traducir un juego
+
+```bash
+mkdir -p salida
+build/pitaya /mnt/c/juegos/SOUE01/DATA/sys/main.dol -o salida/juego.o \
+  --simbolos /mnt/c/biznaga-skyward/config/SOUE01/symbols.txt \
+  --orden /mnt/c/biznaga-skyward/plataforma/orden/SOUE01.txt
+```
+
+Dice cuántas funciones halló, cuántas instrucciones van por el intérprete y si encontró algo que no entiende.
+`salida/` sale de tu disco: no se sube a GitHub.
+
+## Medir en la consola
+
+`banco/salida/` ya trae los ejecutables. Copia `banco-64` y `banco-0` a `ports/pitaya/` y `Pitaya Banco.sh` a `ports/`.
+Al abrirlo desde el menú, la pantalla queda en negro un momento y el resultado queda en `ports/pitaya/resultado.txt`.
+Para volver a hacerlos: `BIZNAGA=/mnt/c/biznaga-skyward WC=/ruta/wiicompiled-tuna bash banco/construir.sh`.
+
+Licencia: GPL-3.0. El banco incluye código de WiiCompiled, que también lo es. Créditos: Señor Cactus. Hecho con ayuda de IA.

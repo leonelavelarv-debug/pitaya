@@ -1,0 +1,115 @@
+// Junta el código traducido, puente.S y el emulador; C se ejecuta en la PC por medio de brk.
+#pragma once
+#include "../rt/pitaya_rt.h"
+#include "../src/elf.hpp"
+#include "emulador.hpp"
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <sys/mman.h>
+
+struct Io { char que; uint32_t dir, n, v; bool operator==(const Io& o) const { return que == o.que && dir == o.dir && n == o.n && v == o.v; } };
+inline std::vector<Io>* g_io = nullptr;
+inline std::function<void(PitCtx*, uint32_t)> g_lento;
+inline std::string g_fatal;
+extern "C" {
+__attribute__((used)) inline uint32_t pit_io_leer(PitCtx*, uint32_t d, uint32_t n) { const uint32_t v = (d * 2654435761u) >> (32 - 8 * n); if (g_io) g_io->push_back({'l', d, n, v}); return v; }
+__attribute__((used)) inline void pit_io_escribir(PitCtx*, uint32_t d, uint32_t n, uint32_t v) { if (n < 4) v &= (1u << 8 * n) - 1; if (g_io) g_io->push_back({'e', d, n, v}); }
+__attribute__((used)) inline void pit_lento(PitCtx* c, uint32_t d) { if (g_lento) g_lento(c, d); else g_fatal = "destino sin traducir " + emu::Cpu::hex(d); }
+__attribute__((used)) inline uint64_t pit_tiempo(PitCtx*) { return 0x0000000512345678ull; }
+__attribute__((used)) inline void pit_fatal(PitCtx*, uint32_t pc, uint32_t w) { char b[64]; std::snprintf(b, sizeof b, "fatal en %08X: %08X", pc, w); g_fatal = b; }
+__attribute__((used)) inline double pit_frsqrte(double v) { return 1.0 / std::sqrt(v); }
+__attribute__((used)) inline double pit_fres(double v) { return 1.0 / v; }
+}
+
+class Maquina {
+public:
+    static constexpr uint64_t kPila = 0x7D00000000ull, kCtx = 0x7C00000000ull;
+    emu::Cpu c;
+    std::vector<uint8_t> tls = std::vector<uint8_t>(1 << 20), img, pila = std::vector<uint8_t>(1 << 20);
+    std::map<std::string, uint64_t> sim;
+    PitCtx* ctx;
+    uint64_t base = 0, tam_texto = 0;
+    explicit Maquina(uint8_t* mem_juego, uint64_t b) : base(b), G(mem_juego) {
+        ctx = static_cast<PitCtx*>(aligned_alloc(16, (sizeof(PitCtx) + 15) & ~size_t(15)));
+        std::memset(ctx, 0, sizeof *ctx);
+    }
+    ~Maquina() { free(ctx); }
+    bool cargar(const std::string& elf) {
+        std::ifstream f(elf, std::ios::binary);
+        std::vector<uint8_t> e(std::istreambuf_iterator<char>(f), {});
+        if (e.size() < 64) return false;
+        auto q = [&](size_t o) { uint64_t v; std::memcpy(&v, &e[o], 8); return v; };
+        auto h = [&](size_t o) { uint16_t v; std::memcpy(&v, &e[o], 2); return v; };
+        auto w = [&](size_t o) { uint32_t v; std::memcpy(&v, &e[o], 4); return v; };
+        uint64_t fin = 0, kImg = ~0ull;
+        for (int k = 0; k < h(56); ++k) { const size_t p = q(32) + 56 * size_t(k); if (w(p) == 1) kImg = std::min<uint64_t>(kImg, q(p + 16) & ~0xFFFull); }
+        for (int k = 0; k < h(56); ++k) { const size_t p = q(32) + 56 * size_t(k); if (w(p) == 1) fin = std::max(fin, q(p + 16) + q(p + 40) - kImg); }
+        img.assign(fin, 0);
+        for (int k = 0; k < h(56); ++k) { const size_t p = q(32) + 56 * size_t(k); if (w(p) == 1) std::memcpy(&img[q(p + 16) - kImg], &e[q(p + 8)], q(p + 32)); }
+        for (int k = 0; k < h(60); ++k) {
+            const size_t s = q(40) + 64 * size_t(k);
+            if (w(s + 4) != 2) continue;
+            const size_t t = q(40) + 64 * size_t(w(s + 40)), nom = q(t + 24);
+            for (size_t o = q(s + 24); o < q(s + 24) + q(s + 32); o += 24) if (w(o)) sim[reinterpret_cast<char*>(&e[nom + w(o)])] = q(o + 8);
+        }
+        c.z = {{kImg, img.size(), img.data()}, {kCtx, sizeof(PitCtx), reinterpret_cast<uint8_t*>(ctx)}, {kPila, pila.size(), pila.data()}, {base, 0xCC000000ull, G}, {base + 0xCE000000ull, 0x32000000ull, G + 0xCE000000ull}};
+        c.tls = 0x7B00000000ull;
+        c.z.push_back({c.tls, tls.size(), tls.data()});
+        c.brk = [this](emu::Cpu& k, unsigned n) { gancho(k, n); };
+        return true;
+    }
+    bool correr(const std::string& fn, uint64_t max = 400000000) {
+        ctx->mem = reinterpret_cast<uint8_t*>(base);
+        c.x[0] = kCtx;
+        c.x[1] = sim.at(fn);
+        c.x[31] = kPila + pila.size() - 64;
+        for (int k = 19; k < 30; ++k) c.x[k] = 0xABC0000 + unsigned(k);
+        for (int k = 8; k < 16; ++k) c.v[k].d[0] = 0xDEF0000 + unsigned(k);
+        c.error.clear();
+        g_fatal.clear();
+        c.correr(sim.at("pit_entrar"), max);
+        if (c.error.empty() && !g_fatal.empty()) c.error = g_fatal;
+        for (int k = 19; k < 30; ++k) if (c.error.empty() && c.x[k] != 0xABC0000 + unsigned(k)) c.error = "no conserva x" + std::to_string(k);
+        for (int k = 8; k < 16; ++k) if (c.error.empty() && c.v[k].d[0] != 0xDEF0000 + unsigned(k)) c.error = "no conserva d" + std::to_string(k);
+        if (c.error.empty() && c.x[31] != kPila + pila.size() - 64) c.error = "pila descuadrada";
+        return c.error.empty();
+    }
+
+private:
+    uint8_t* G;
+    void gancho(emu::Cpu& k, unsigned n) {
+        // C puede ensuciar todo lo que su convenio le permite.
+        const uint64_t a0 = k.x[0], a1 = k.x[1], a2 = k.x[2], a3 = k.x[3];
+        const double d0 = emu::como<double>(k.v[0].d[0]);
+        for (int r = 0; r < 19; ++r) k.x[r] = 0xBAD00000000ull + unsigned(r);
+        for (int r = 0; r < 32; ++r) { if (r < 8 || r > 15) k.v[r].d[0] = 0x7FF8BAD000000000ull; k.v[r].d[1] = 0x7FF8BAD000000000ull; }
+        if (k.x[31] % 16) { k.falla("pila sin alinear"); return; }
+        if (n < 8 && n != 4 && n != 5 && a0 != kCtx) { k.falla("contexto equivocado"); return; }
+        ctx->mem = G; // las funciones de C ven la memoria de la PC
+        switch (n) {
+        case 0: k.x[0] = pit_io_leer(ctx, uint32_t(a1), uint32_t(a2)) | 0xFFFFFFFF00000000ull; break;
+        case 1: pit_io_escribir(ctx, uint32_t(a1), uint32_t(a2), uint32_t(a3)); break;
+        case 2: pit_psq_leer(ctx, uint32_t(a1), uint32_t(a2)); break;
+        case 3: pit_psq_escribir(ctx, uint32_t(a1), uint32_t(a2)); break;
+        case 4: k.v[0].d[0] = emu::como<uint64_t>(pit_frsqrte(d0)); break;
+        case 5: k.v[0].d[0] = emu::como<uint64_t>(pit_fres(d0)); break;
+        case 6: pit_interpretar(ctx, uint32_t(a1), uint32_t(a2)); break;
+        case 7: pit_lento(ctx, uint32_t(a1)); break;
+        default: if (ganchos) ganchos(ctx, n); else k.falla("gancho desconocido");
+        }
+        ctx->mem = reinterpret_cast<uint8_t*>(base);
+        if (!g_fatal.empty()) k.falla(g_fatal);
+    }
+public:
+    std::function<void(PitCtx*, unsigned)> ganchos;
+};
+
+inline uint8_t* memoria_juego() { // 4 GB reservados; solo ocupa lo que se toca
+    void* p = mmap(nullptr, 1ull << 32, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return p == MAP_FAILED ? nullptr : static_cast<uint8_t*>(p);
+}
+inline bool enlazar(const std::string& obj, const std::string& elf, const std::string& dir) {
+    const std::string q = "ld.lld -static -e pit_entrar --image-base=0x7E00000000 -o " + elf + " " + obj + " " + dir + "/puente.o " + dir + "/ganchos.o";
+    return std::system(q.c_str()) == 0;
+}
