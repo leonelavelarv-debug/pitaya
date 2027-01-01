@@ -125,6 +125,26 @@ func pit_s_escribir
     abrir
     bl pit_io_escribir
     cerrar
+// Guardar por un puntero que quizá sea del hardware. w16: dirección; w18: dato. No toca los indicadores.
+.macro guardar n, bytes, op, voltear:vararg
+func \n
+    lsr w17, w16, #25
+    sub w17, w17, #0x66
+    cbz w17, 1f
+    ldr x17, [x28, #MEM]
+    \voltear
+    \op w18, [x17, x16]
+    ret
+1:  mov w17, #\bytes
+    b pit_s_io
+.endm
+    guardar pit_s_guardar1, 1, strb, nop
+    guardar pit_s_guardar2, 2, strh, rev16 w18, w18
+    guardar pit_s_guardar4, 4, str, rev w18, w18
+    .weak pit_s_io // rt/cola.S tiene otra, con la cola gráfica
+    .type pit_s_io, %function
+pit_s_io:
+    b pit_s_escribir
 func pit_s_psq_l
     abrir
     bl pit_psq_leer

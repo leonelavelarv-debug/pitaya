@@ -1,6 +1,12 @@
 # Compila rt/wiicompiled.cpp para las pruebas: wc.sh <WiiCompiled> <carpeta de salida>
 WC="$1"; T="$2"; cd "$(dirname "${BASH_SOURCE[0]}")/.."
-mkdir -p "$T/enc/bits" "$T/enc/gnu"
+mkdir -p "$T/enc/bits" "$T/enc/gnu" "$T/enc/sys"
+# Las cabeceras de esta PC son de x86: esta parte se pone como en ARM64.
+cat > "$T/enc/sys/ucontext.h" <<'C'
+#pragma once
+typedef struct { unsigned long long fault_address, regs[31], sp, pc, pstate; } mcontext_t;
+typedef struct ucontext_t { unsigned long uc_flags; struct ucontext_t* uc_link; stack_t uc_stack; sigset_t uc_sigmask; mcontext_t uc_mcontext; } ucontext_t;
+C
 printf '#define __WORDSIZE 64\n#define __WORDSIZE_TIME64_COMPAT32 0\n#define __SYSCALL_WORDSIZE 64\n' > "$T/enc/bits/wordsize.h"
 for f in stubs stubs-32 stubs-64; do : > "$T/enc/gnu/$f.h"; done
 V="$(ls /usr/include/c++ | sort -V | tail -1)"; H="$(gcc -dumpmachine)"

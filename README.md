@@ -5,7 +5,7 @@ Lee el `main.dol` de tu disco y escribe código máquina directamente: no pasa p
 
 No contiene código, datos ni imágenes de Nintendo.
 
-## Estado (0.2.0)
+## Estado (0.2.1)
 
 | Parte | Estado |
 |---|---|
@@ -16,16 +16,16 @@ No contiene código, datos ni imágenes de Nintendo.
 | Medición en la consola (`banco/`) | Hecha en la RG35XX H a 1,5 GHz: 1,36 veces más rápido con la memoria de WiiCompiled y 1,41 con la memoria en su dirección |
 | Traducir un juego | Skyward Sword (SOUE01) con sus módulos: 71 910 funciones y 3,1 millones de instrucciones en 2,8 s (0.1.0). El 99,86 % va directo; fuera de eso solo hay instrucciones del sistema y palabras que no son código |
 | Unirlo a WiiCompiled (`rt/wiicompiled.cpp`) | Hecho y probado en la PC con un motor de mentira |
-| Ejecutar un juego | **Sin probar todavía.** biznaga-skyward ya lo enlaza en su rama `experimental/pitaya` |
+| Ejecutar un juego | En ello. Con biznaga-skyward (rama `experimental/pitaya`), la 0.2.0 arrancó en la consola y se cerró al iniciar los gráficos; la 0.2.1 corrige esa causa |
 
 Con 64 funciones de prueba, frente a la traducción actual de biznaga-skyward (WiiCompiled con páginas de 4 KiB y
 decimales compactos), las dos con el mismo resultado en memoria:
 
 | | Como ahora | Pitaya, memoria de WiiCompiled | Pitaya, memoria en su dirección |
 |---|---|---|---|
-| Instrucciones ejecutadas (11 vueltas) | 243 919 | 182 920 | 173 441 |
-| Ciclos que calcula llvm-mca para el Cortex-A53 (2 vueltas) | 63 840 | 43 584 | 40 966 |
-| Tamaño del código | 66 488 bytes | 38 620 bytes | 37 212 bytes |
+| Instrucciones ejecutadas (11 vueltas) | 243 919 | 176 958 | 167 479 |
+| Ciclos que calcula llvm-mca para el Cortex-A53 (2 vueltas) | 63 840 | 44 084 | 41 500 |
+| Tamaño del código | 66 488 bytes | 40 636 bytes | 39 228 bytes |
 
 Los ciclos son un cálculo sin fallos de caché ni de predicción de saltos. Son funciones de prueba, no del juego.
 

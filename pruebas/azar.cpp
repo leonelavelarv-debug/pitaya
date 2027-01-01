@@ -177,6 +177,8 @@ case 8: { const unsigned d = 14 + al(18); const int32_t o = -int32_t(4 * al(60))
         // dirección que el compilador no conoce
         D_(32, q, 31, 0x3FF0); // ahí hay 0xCC008000
         D_(op[k], d, q, uno_de(2) ? 0 : entre(-16, 16) * 4);
+        // y otra vez con el mismo puntero, como hace GXInit
+        if (d != q || k > 3) for (unsigned v = al(4); v--;) { const unsigned j = 4 + al(4); D_(op[j], j == 7 ? fs() : cual(), q, uno_de(2) ? 0 : entre(-16, 16) * 4); }
     }
     void raras() {
         switch (al(7)) {

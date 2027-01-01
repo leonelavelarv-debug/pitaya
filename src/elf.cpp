@@ -112,6 +112,9 @@ bool escribir_elf(const std::string& ruta, const Imagen& im, Resultado& r, const
     const uint64_t lista = ro.v.size();
     ro.p(uint32_t(N));
     for (auto& f : r.f) ro.p(f.ini | uint32_t(fuera.count(f.ini)));
+    const uint64_t lugares = ro.v.size(); // y dónde quedó cada una, para decir en cuál falló algo
+    for (auto& f : r.f) ro.p(f.pos);
+    ro.p(pos);
 
     // Símbolos: los locales primero, como pide ELF.
     std::string nom(1, '\0');
@@ -145,6 +148,8 @@ bool escribir_elf(const std::string& ruta, const Imagen& im, Resultado& r, const
         }
     }
     sim.push_back({nombre("pit_lista"), 0x11, 0, 3, lista, 4 * (N + 1)});
+    sim.push_back({nombre("pit_lugares"), 0x11, 0, 3, lugares, 4 * (N + 1)});
+    sim.push_back({nombre("pit_codigo"), 0x12, 0, 1, 0, 0});
     for (size_t k = 0; k < r.hle.size(); ++k) agrega(S_FIJOS + int(N + k), {nombre(r.hle[k]), 0x10, 0, 0, 0, 0});
 
     Bytes o;

@@ -37,10 +37,10 @@
     cola pit_s_cola4, 4, str, rev w18, w18
 
 // Como pit_s_escribir, pero si resulta ser la cola usa el camino corto.
-    .globl pit_s_escribir_c
-    .type pit_s_escribir_c, %function
+    .globl pit_s_io
+    .type pit_s_io, %function
     .p2align 4
-pit_s_escribir_c:
+pit_s_io:
     str x17, [sp, #-16]!
     movz w17, #0xCC00, lsl #16
     movk w17, #0x8000

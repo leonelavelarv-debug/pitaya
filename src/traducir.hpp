@@ -17,7 +17,7 @@ struct Opciones {
 };
 
 // Símbolos externos fijos; detrás van las funciones del juego y las de hle.
-enum Ext : int { S_LEER, S_ESCRIBIR, S_PSQ_L, S_PSQ_ST, S_FRSQRTE, S_FRES, S_INTERP, S_INTERP_E, S_HLE, S_LENTO, S_COLA1, S_COLA2, S_COLA4, S_ESCRIBIR_C, S_INDIRECTO, S_FIJOS };
+enum Ext : int { S_LEER, S_ESCRIBIR, S_PSQ_L, S_PSQ_ST, S_FRSQRTE, S_FRES, S_INTERP, S_INTERP_E, S_HLE, S_LENTO, S_COLA1, S_COLA2, S_COLA4, S_GUARDAR1, S_GUARDAR2, S_GUARDAR4, S_INDIRECTO, S_FIJOS };
 extern const char* const kExt[S_FIJOS];
 
 struct Codigo {

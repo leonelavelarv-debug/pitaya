@@ -12,7 +12,7 @@
 namespace pit {
 
 const char* const kExt[S_FIJOS] = {"pit_s_leer", "pit_s_escribir", "pit_s_psq_l", "pit_s_psq_st", "pit_s_frsqrte",
-                                   "pit_s_fres", "pit_s_interp", "pit_s_interp_e", "pit_s_hle", "pit_s_lento", "pit_s_cola1", "pit_s_cola2", "pit_s_cola4", "pit_s_escribir_c", "pit_indirecto"};
+                                   "pit_s_fres", "pit_s_interp", "pit_s_interp_e", "pit_s_hle", "pit_s_lento", "pit_s_cola1", "pit_s_cola2", "pit_s_cola4", "pit_s_guardar1", "pit_s_guardar2", "pit_s_guardar4", "pit_indirecto"};
 namespace {
 
 // Reparto de registros.
@@ -578,29 +578,46 @@ private:
     }
     bool seguro(unsigned ra, bool indexada) const { return !indexada && (ra == 1 || ra == 2 || ra == 13 || (s.ram >> ra & 1)); }
     // Salida hacia los registros de la Wii. f recibe el código que carga o guarda de verdad.
-    template <class F, class L> void acceso(const Dir& d, unsigned ra, bool idx, bool leer, F directo, L lento) {
+    // solo: el camino lento ya distingue si es del hardware.
+    template <class F, class L> void acceso(const Dir& d, unsigned ra, bool idx, bool leer, bool solo, F directo, L lento) {
         if (d.sabida && es_io(d.v)) { a.mov32(T0, d.v); lento(); return; }
         const bool mira = !d.sabida && !seguro(ra, idx) && (leer ? op.comprobar_leer : op.comprobar_io);
         if (!mira) { directo(); return; }
-        const unsigned libre = d.x == T3 ? T2 : T3;
-        unsigned x = d.x;
-        if (d.off) { mas(libre, d.x, d.off); x = libre; }
-        a.ubfx(libre, x, 25, 7);
-        a.sumi(libre, libre, -0x66);
+        // Los registros de la Wii están en 0xCC000000: el bit 30 los aparta de la memoria normal (0x80… y 0x90…)
+        // con una instrucción. Lo demás que lo lleva (memoria sin caché, 0xE0…) se distingue ya aparte. Acertar
+        // una vez no dice nada de la siguiente: el camino apartado vuelve al mismo sitio.
         const int cont = nueva();
-        const int l = aparte([&] { if (d.off) { mas(T0, d.x, d.off); a.mov(T0, T0); } else a.mov(T0, d.x); lento(); a.b(cont); });
-        a.cbz(libre, l, false);
+        const int l = aparte([&] {
+            if (solo) {
+                if (d.off) { mas(T0, d.x, d.off); a.mov(T0, T0); } else a.mov(T0, d.x);
+                lento();
+                a.b(cont);
+                return;
+            }
+            const unsigned libre = d.x == T3 ? T2 : T3;
+            const int dir_ = nueva();
+            mas(libre, d.x, d.off);
+            a.ubfx(libre, libre, 25, 7);
+            a.sumi(libre, libre, -0x66);
+            a.cbz(libre, dir_, true);
+            if (d.off) { mas(T0, d.x, d.off); a.mov(T0, T0); } else a.mov(T0, d.x);
+            lento();
+            a.b(cont);
+            pon(dir_);
+            directo();
+            a.b(cont);
+        });
+        corto(d.x, 30, l, true);
         directo();
         pon(cont);
-        if (!idx && ra) s.ram |= bit(ra);
     }
     void auxiliar(int e) { // conserva x30 aunque la función no lo haya guardado
         if (!marco) a.mov(T3, 30, true);
         a.bl_ext(e);
         if (!marco) a.mov(30, T3, true);
     }
-    // Guardar por un puntero que puede ser del hardware: T0 dirección, T1 bytes, T2 dato.
-    void escribir_io(unsigned bytes) { a.mov32(T1, bytes); auxiliar(op.cola ? S_ESCRIBIR_C : S_ESCRIBIR); }
+    // Guardar por un puntero que puede ser del hardware o no: T0 dirección, T2 dato.
+    void guardar_io(unsigned lt) { auxiliar(S_GUARDAR1 + int(lt)); }
     bool es_cola(const Dir& d) const { return op.cola && d.sabida && d.v == 0xCC008000u; }
     void raro(const Ins& i, bool entero) {
         firmes();
@@ -1025,7 +1042,7 @@ void Traductor::carga(const Ins& i) {
             else if (signo) a.sbfx(h, T0, 0, 16);
             else a.mov(h, T0);
         };
-        acceso(d, A, idx, true, directo, lento);
+        acceso(d, A, idx, true, false, directo, lento);
         if (v_) { if (dob) fin_d(D, vt); else fin_s(D, vt); }
         else listo(D, h);
     } else {
@@ -1036,7 +1053,9 @@ void Traductor::carga(const Ins& i) {
             else if (inv || !lt) a.mov(T2, dato);
             else if (lt == 2) a.rev(T2, dato);
             else a.rev16(T2, dato);
-            escribir_io(1u << (dob ? 2 : lt));
+            if (!dob) return guardar_io(lt);
+            a.mov32(T1, 4);
+            auxiliar(S_ESCRIBIR);
         };
         if (d.sabida && es_io(d.v)) { // el dato no puede estar en T0
             if (!v_ && dato == T0) { a.mov(T3, T0); dato = T3; }
@@ -1053,8 +1072,8 @@ void Traductor::carga(const Ins& i) {
             const unsigned t = d.x == T1 ? T2 : T1;
             a.mov(t, dato);
             dato = t;
-            acceso(d, A, idx, false, directo, lento);
-        } else acceso(d, A, idx, false, directo, lento);
+            acceso(d, A, idx, false, !dob, directo, lento);
+        } else acceso(d, A, idx, false, !dob, directo, lento);
     }
 }
 
@@ -1347,16 +1366,16 @@ if (__builtin_popcount(m) == 4) { const unsigned l = unsigned(__builtin_ctz(m)),
                 a.fmov_xd(T2, 31);
                 a.rev(T2, T2);
                 if (!w) a.mem(false, false, 2, T0, rCTX, offsetof(PitCtx, res));
-                escribir_io(4);
+                guardar_io(2);
                 if (w) return;
                 a.mem(true, false, 2, T0, rCTX, offsetof(PitCtx, res));
                 a.sumi(T0, T0, 4);
                 a.fmov_xd(T2, 31);
                 a.lsrx(T2, T2, 32);
                 a.rev(T2, T2);
-                escribir_io(4);
+                guardar_io(2);
             };
-            acceso(d, A, idx, false, directo, lento);
+            acceso(d, A, idx, false, true, directo, lento);
         }
         return;
     }

@@ -40,8 +40,9 @@ o doble). Solo se pasa a la forma completa, dos dobles, donde otra función lo v
 mismo registro: el valor no cambia y sirve para varios accesos.
 
 Los accesos a los registros de la Wii con dirección conocida van directo a `pit_io_leer` y `pit_io_escribir`. Con un
-puntero desconocido, `--io guardar` mira antes de escribir y `--io todo` también antes de leer. `--io fallo` no mira: el
-motor tendría que atender el fallo de memoria, y eso todavía no está hecho.
+puntero desconocido, `--io guardar` mira el bit 30 antes de escribir y `--io todo` también antes de leer. `--io fallo` no mira: el
+motor tendría que atender el fallo de memoria, y eso todavía no está hecho. Cada escritura se mira aunque la anterior
+usara el mismo puntero: GXInit escribe muchas veces seguidas en la cola con uno solo.
 
 ## Ajustes
 

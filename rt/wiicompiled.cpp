@@ -15,15 +15,18 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <signal.h>
+#include <ucontext.h>
 #include <unistd.h>
 
-#define PITAYA_VERSION "0.2.0"
+#define PITAYA_VERSION "0.2.1"
 
 static_assert(offsetof(CpuContext, gpr) == offsetof(PitCtx, gpr) && offsetof(CpuContext, cr) == offsetof(PitCtx, cr) && offsetof(CpuContext, xer) == offsetof(PitCtx, xer) &&
               offsetof(CpuContext, fpscr) == offsetof(PitCtx, fpscr) && offsetof(CpuContext, gqr) == offsetof(PitCtx, gqr), "CpuContext cambió");
 
 extern "C" {
-extern const uint32_t pit_lista[];
+extern const uint32_t pit_lista[], pit_lugares[];
+extern const char pit_codigo[];
 // Con --wrap el runtime puede tener su propio despacho; si no, es el de dispatch.h.
 __attribute__((weak)) void __wrap__Z17InvokeIndirectCpujP10CpuContext(uint32_t, CpuContext*);
 }
@@ -51,13 +54,9 @@ inline void de_motor(PitCtx* c, const CpuContext* m) {
 inline void args_a_motor(const PitCtx* c, CpuContext* m) { for (int k = 1; k < 14; ++k) m->fpr[k].d = c->ps[k][0]; }
 inline void args_de_motor(PitCtx* c, const CpuContext* m) { for (int k = 1; k < 14; ++k) c->ps[k][0] = c->ps[k][1] = m->fpr[k].d; }
 
-[[noreturn]] void morir(PitCtx* c, const char* que, uint32_t dir, const char* mas) {
-    std::fprintf(stderr, "[pitaya] ERROR: %s %08X %s\n", que, dir, mas);
-    std::fprintf(stderr, "[pitaya] lr=%08X ctr=%08X cr=%08X", c->lr, c->ctr, c->cr);
-    for (int k = 0; k < 32; ++k) std::fprintf(stderr, "%s r%d=%08X", k % 8 ? "" : "\n[pitaya]", k, c->gpr[k]);
-    // La cadena de llamadas del juego: en cada marco, el anterior y su lr.
+// La cadena de llamadas del juego: en cada marco, el anterior y su lr.
+void decir_llamadas(uint32_t sp) {
     std::fprintf(stderr, "\n[pitaya] llamadas:");
-    uint32_t sp = c->gpr[1];
     for (int k = 0; k < 24 && sp >= 0x80000000u && sp < 0x94000000u && !(sp & 3); ++k) {
         uint32_t sig = 0, lr = 0;
         if (!Memory::TryRead32(sp, sig) || sig <= sp || !Memory::TryRead32(sig + 4, lr)) break;
@@ -65,9 +64,65 @@ inline void args_de_motor(PitCtx* c, const CpuContext* m) { for (int k = 1; k < 
         sp = sig;
     }
     std::fprintf(stderr, "\n");
+}
+
+[[noreturn]] void morir(PitCtx* c, const char* que, uint32_t dir, const char* mas) {
+    std::fprintf(stderr, "[pitaya] ERROR: %s %08X %s\n", que, dir, mas);
+    std::fprintf(stderr, "[pitaya] lr=%08X ctr=%08X cr=%08X", c->lr, c->ctr, c->cr);
+    for (int k = 0; k < 32; ++k) std::fprintf(stderr, "%s r%d=%08X", k % 8 ? "" : "\n[pitaya]", k, c->gpr[k]);
+    decir_llamadas(c->gpr[1]);
     std::fflush(stderr);
     std::abort();
 }
+
+// Un acceso malo dentro del código traducido: el informe del runtime mira CpuContext, que ahí está
+// atrasado. Este dice la función y los registros de verdad, y después sigue el manejador del runtime.
+#if defined(__aarch64__)
+struct sigaction g_antes[3];
+const int kSenales[3] = {SIGSEGV, SIGBUS, SIGILL};
+void al_fallar(int n, siginfo_t* si, void* u) {
+    const uint64_t dir = reinterpret_cast<uint64_t>(si->si_addr), base = reinterpret_cast<uint64_t>(MKW_FLAT_GUEST_BASE);
+    const bool hw = dir - (base + 0xCC000000ull) < 0x02000000ull;
+    static thread_local bool dentro = false;
+    // Dentro de la memoria del juego, lo demás son cosas que el runtime resuelve y siguen su camino.
+    if (!dentro && (n != SIGSEGV || hw || dir - base >= (1ull << 32))) {
+        dentro = true;
+        static const int k[32] = {8, 11, -1, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 19, 20, 21, 22, 23, 24, 25, 26, 27};
+        const auto& m = static_cast<ucontext_t*>(u)->uc_mcontext;
+        const uint32_t N = pit_lista[0];
+        uint64_t pc = m.pc - reinterpret_cast<uint64_t>(pit_codigo);
+        if (pc >= pit_lugares[N]) pc = m.regs[30] - reinterpret_cast<uint64_t>(pit_codigo); // en una rutina de paso: quién la llamó
+        if (pc < pit_lugares[N]) {
+            uint32_t f = 0, mejor = 0;
+            for (uint32_t i = 0; i < N; ++i) if (pit_lugares[i] <= pc && pit_lugares[i] >= mejor) mejor = pit_lugares[i], f = pit_lista[i + 1] & ~3u;
+            std::fprintf(stderr, "[pitaya] ERROR: señal %d en la función %08X (+%llX en ARM64), dirección %llX\n", n, f, static_cast<unsigned long long>(pc - mejor),
+                         static_cast<unsigned long long>(dir - base < (1ull << 32) ? dir - base : dir));
+            std::fprintf(stderr, "[pitaya] lr=%08X ctr=%08X cr=%08X instrucción=%08X", uint32_t(m.regs[14]), uint32_t(m.regs[13]), uint32_t(m.regs[12]), *reinterpret_cast<const uint32_t*>(m.pc));
+            for (int r = 0; r < 32; ++r) std::fprintf(stderr, "%s r%d=%08X", r % 8 ? "" : "\n[pitaya]", r, k[r] < 0 ? t_ctx.gpr[r] : uint32_t(m.regs[k[r]]));
+            decir_llamadas(uint32_t(m.regs[11]));
+        } else std::fprintf(stderr, "[pitaya] señal %d fuera del código del juego, dirección %llX\n", n, static_cast<unsigned long long>(dir));
+        std::fflush(stderr);
+        dentro = false;
+    }
+    for (int q = 0; q < 3; ++q) {
+        if (kSenales[q] != n) continue;
+        if (g_antes[q].sa_flags & SA_SIGINFO) return g_antes[q].sa_sigaction(n, si, u);
+        if (g_antes[q].sa_handler != SIG_DFL && g_antes[q].sa_handler != SIG_IGN) return g_antes[q].sa_handler(n);
+        sigaction(n, &g_antes[q], nullptr); // al volver se repite y actúa como siempre
+    }
+}
+void vigilar() {
+    for (int q = 0; q < 3; ++q) {
+        if (sigaction(kSenales[q], nullptr, &g_antes[q])) continue;
+        struct sigaction s = g_antes[q];
+        s.sa_sigaction = al_fallar;
+        s.sa_flags |= SA_SIGINFO;
+        sigaction(kSenales[q], &s, nullptr);
+    }
+}
+#else
+void vigilar() {}
+#endif
 
 // PITAYA_CUENTA=1: cuántas veces se sale hacia cada función del motor. Lo dice al cerrar y cada 16 millones.
 struct Cuenta { uint32_t dir; uint64_t n; };
@@ -100,6 +155,7 @@ bool g_revisado = false;
 void revisar() {
     if (!TranslatedFunctionRegistry::IsLookupPublished()) return;
     g_revisado = true;
+    vigilar();
     uint32_t pasan = 0, propias = 0, faltan = 0;
     for (uint32_t k = 1; k <= pit_lista[0]; ++k) {
         const uint32_t d = pit_lista[k] & ~3u;
