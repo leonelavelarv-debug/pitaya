@@ -98,6 +98,11 @@ bool leer_simbolos(const std::string& ruta, std::map<uint32_t, std::string>& sim
         return false;
     }
     for (std::string l; std::getline(f, l);) {
+        // También «80004000 nombre», como MAP_rels.txt de biznaga-skyward.
+        if (l.size() > 9 && l[8] == ' ' && l.find_first_not_of("0123456789abcdefABCDEF") == 8) {
+            sim[uint32_t(std::stoul(l.substr(0, 8), nullptr, 16))] = l.substr(9);
+            continue;
+        }
         // nombre = .text:0x80004000; // type:function size:0x20 ...
         const auto ig = l.find(" = "), dos = l.find(":0x", ig == std::string::npos ? 0 : ig);
         if (ig == std::string::npos || dos == std::string::npos || l.find("type:function") == std::string::npos) continue;
@@ -164,6 +169,14 @@ std::vector<Funcion> buscar_funciones(const Imagen& im, const std::map<uint32_t,
     std::vector<uint32_t> punteros;
     for (const auto& t : im.tramos) {
         if (t.codigo) ini.insert(t.dir);
+        bool acabo = true, hueco = true; // tras un final y ceros de relleno empieza otra función
+        for (uint32_t o = 0; t.codigo && o + 4 <= t.datos.size(); o += 4) {
+            const uint32_t w = be32(&t.datos[o]);
+            if (!w) { hueco = true; continue; }
+            if (hueco && acabo) ini.insert(t.dir + o);
+            hueco = false;
+            acabo = termina(decodificar(w));
+        }
         for (uint32_t o = 0; o + 4 <= t.datos.size(); o += 4) {
             const uint32_t w = be32(&t.datos[o]);
             if (!(w & 3) && im.codigo(w)) punteros.push_back(w);

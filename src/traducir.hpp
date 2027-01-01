@@ -28,7 +28,8 @@ struct Resultado {
     std::vector<Codigo> f;
     std::vector<std::string> hle; // símbolos S_FIJOS + funciones + k
     uint64_t guest = 0, host = 0, nativas = 0, interpretadas = 0;
-    std::map<std::string, uint64_t> raras, desconocidas;
+    std::map<std::string, uint64_t> raras;
+    std::vector<std::pair<uint32_t, uint32_t>> desconocidas; // dirección y palabra
 };
 
 Resultado traducir(const Imagen&, const std::vector<Funcion>&, const Ajustes&, const Opciones&);

@@ -328,7 +328,7 @@ void Programa::todo_vida() {
     }
 }
 
-struct Cuenta { uint64_t nativas = 0, interpretadas = 0; std::map<std::string, uint64_t> raras, malas; };
+struct Cuenta { uint64_t nativas = 0, interpretadas = 0; std::map<std::string, uint64_t> raras; std::vector<std::pair<uint32_t, uint32_t>> malas; };
 
 class Traductor {
 public:
@@ -611,7 +611,8 @@ private:
         s.ram = 0;
         if (!entero) for (auto& x : s.f) x = DOBLE;
         ++cu.interpretadas;
-        if (final_) ++(i.op == Op::malo ? cu.malas : cu.raras)[nombre(i.op)];
+        if (final_ && i.op == Op::malo) cu.malas.push_back({pc, i.w});
+        else if (final_) ++cu.raras[nombre(i.op)];
     }
     // --- Control ---
     Estado normal() const {
@@ -1645,13 +1646,14 @@ Resultado traducir(const Imagen& im, const std::vector<Funcion>& fs, const Ajust
         r.nativas += c.nativas;
         r.interpretadas += c.interpretadas;
         for (auto& x : c.raras) r.raras[x.first] += x.second;
-        for (auto& x : c.malas) r.desconocidas[x.first] += x.second;
+        r.desconocidas.insert(r.desconocidas.end(), c.malas.begin(), c.malas.end());
     };
     unsigned n = op.hilos ? op.hilos : std::max(1u, std::thread::hardware_concurrency());
     std::vector<std::thread> h;
     while (--n) h.emplace_back(trabaja);
     trabaja();
     for (auto& t : h) t.join();
+    std::sort(r.desconocidas.begin(), r.desconocidas.end());
     return r;
 }
 

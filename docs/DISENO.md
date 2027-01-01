@@ -64,9 +64,11 @@ r2 80500000                 # por si no se halla en el arranque
 
 ## Lo que falta para un juego
 
-1. Un adaptador entre `CpuContext` de WiiCompiled y `PitCtx`: los enteros coinciden, los decimales no.
-2. Enlazar como `hle` las funciones que el motor ya sustituye: sistema, gráficos, sonido y mando.
-3. Los módulos REL ya enlazados, con `--modulo`.
+1. Un adaptador entre `CpuContext` de WiiCompiled y `PitCtx`. Los enteros coinciden. Los decimales no: las funciones del
+   motor leen y devuelven un doble en `fpr[n].d`.
+2. Las funciones que el motor sustituye no se traducen: se marcan con `salta` y `pit_lento` las busca en su registro, que
+   ya tiene un invocador por dirección.
+3. El camino contrario: cada `func_XXXXXXXX(CpuContext*)` que llama el motor debe entrar en el código de Pitaya.
 4. Escribir en la cola gráfica (0xCC008000) sin pasar por C.
 
 ## Pruebas

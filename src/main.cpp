@@ -11,7 +11,8 @@ static void ayuda() {
     std::puts(
         "Pitaya: compila el código PowerPC de un juego de GameCube o Wii a ARM64 (Cortex-A53).\n\n"
         "  pitaya main.dol -o juego.o [opciones]\n\n"
-        "  --simbolos symbols.txt     funciones, en el formato de dtk; sin esto las busca\n"
+        "  --simbolos symbols.txt     funciones, en el formato de dtk o MAP_rels.txt; se repite. Sin esto las busca\n"
+        "  --desconocidas lista.txt   guarda las palabras que no son PowerPC\n"
         "  --ajustes juego.txt        hle, exacta, salta, r2, r13 (ver docs/DISENO.md)\n"
         "  --modulo DIR:archivo       código ya enlazado en esa dirección (hexadecimal); se repite\n"
         "  --datos DIR:archivo        datos ya enlazados; ayudan a hallar funciones y tablas\n"
@@ -29,7 +30,7 @@ int main(int n, char** v) {
     Opciones op;
     Enlace en;
     std::map<uint32_t, std::string> sim;
-    std::string dol, sal, e;
+    std::string dol, sal, lista, e;
     std::vector<std::pair<bool, std::string>> mods;
     auto falla = [](const std::string& x) { std::fprintf(stderr, "ERROR: %s\n", x.c_str()); return 1; };
     for (int k = 1; k < n; ++k) {
@@ -55,6 +56,7 @@ int main(int n, char** v) {
             op.comprobar_io = m != "fallo";
             op.comprobar_leer = m == "todo";
         } else if (a == "--prefijo") en.prefijo = sig();
+        else if (a == "--desconocidas") lista = sig();
         else if (a == "--sin-orden") op.reordenar = false;
         else if (a == "--hilos") op.hilos = unsigned(std::atoi(sig().c_str()));
         else if (a[0] == '-') return falla("no conozco " + a);
@@ -81,5 +83,23 @@ int main(int n, char** v) {
     for (auto& f : aj.fijo) std::printf("r%u = %08X\n", f.first, f.second);
     std::printf("traducidas: %llu; por el intérprete: %llu\n", (unsigned long long)r.nativas, (unsigned long long)r.interpretadas);
     for (auto& x : r.raras) std::printf("  %-8s %llu\n", x.first.c_str(), (unsigned long long)x.second);
-    for (auto& x : r.desconocidas) std::printf("  sin decodificar (¿datos entre el código?): %llu\n", (unsigned long long)x.second);
+    if (!r.desconocidas.empty()) {
+        size_t ceros = 0, tramos = 0;
+        for (size_t k = 0; k < r.desconocidas.size(); ++k) {
+            ceros += !r.desconocidas[k].second;
+            tramos += !k || r.desconocidas[k].first != r.desconocidas[k - 1].first + 4;
+        }
+        std::printf("sin decodificar: %zu palabras en %zu sitios (%zu son ceros)\n", r.desconocidas.size(), tramos, ceros);
+        size_t vistos = 0;
+        for (size_t k = 0; k < r.desconocidas.size() && vistos < 12; ++k) {
+            if (k && r.desconocidas[k].first == r.desconocidas[k - 1].first + 4) continue;
+            ++vistos;
+            std::printf("  %08X: %08X\n", r.desconocidas[k].first, r.desconocidas[k].second);
+        }
+        if (!lista.empty()) {
+            std::ofstream f(lista);
+            char b[32];
+            for (auto& x : r.desconocidas) { std::snprintf(b, sizeof b, "%08X %08X\n", x.first, x.second); f << b; }
+        }
+    }
 }
