@@ -5,7 +5,7 @@ Lee el `main.dol` de tu disco y escribe código máquina directamente: no pasa p
 
 No contiene código, datos ni imágenes de Nintendo.
 
-## Estado (0.1.1)
+## Estado (0.2.0)
 
 | Parte | Estado |
 |---|---|
@@ -15,7 +15,8 @@ No contiene código, datos ni imágenes de Nintendo.
 | Pruebas: programas al azar contra un intérprete, y funciones en C | Pasan en la PC, con un emulador |
 | Medición en la consola (`banco/`) | Hecha en la RG35XX H a 1,5 GHz: 1,36 veces más rápido con la memoria de WiiCompiled y 1,41 con la memoria en su dirección |
 | Traducir un juego | Skyward Sword (SOUE01) con sus módulos: 71 910 funciones y 3,1 millones de instrucciones en 2,8 s (0.1.0). El 99,86 % va directo; fuera de eso solo hay instrucciones del sistema y palabras que no son código |
-| Ejecutar un juego | **Todavía no.** Falta conectarlo con un motor; ver [docs/DISENO.md](docs/DISENO.md) |
+| Unirlo a WiiCompiled (`rt/wiicompiled.cpp`) | Hecho y probado en la PC con un motor de mentira |
+| Ejecutar un juego | **Sin probar todavía.** biznaga-skyward ya lo enlaza en su rama `experimental/pitaya` |
 
 Con 64 funciones de prueba, frente a la traducción actual de biznaga-skyward (WiiCompiled con páginas de 4 KiB y
 decimales compactos), las dos con el mismo resultado en memoria:
@@ -39,6 +40,7 @@ cmake -B build && cmake --build build
 
 ```bash
 bash pruebas/probar.sh
+WC=/ruta/wiicompiled-tuna bash pruebas/probar.sh   # también rt/wiicompiled.cpp, con las cabeceras del runtime
 ```
 
 ## Traducir un juego
@@ -55,6 +57,11 @@ build/pitaya /mnt/c/juegos/SOUE01/tuna/main_rels.dol -o salida/juego.o --base 0x
 `main_rels.dol` lo hace `scripts/preparar.sh` de biznaga-skyward: es el `main.dol` con los módulos ya enlazados.
 Dice cuántas funciones halló, cuántas instrucciones van por el intérprete y si encontró algo que no entiende.
 `salida/` sale de tu disco: no se sube a GitHub.
+
+## Usarlo con biznaga-skyward
+
+En la rama `experimental/pitaya`, `scripts/construir_pitaya.sh` hace todo: busca Pitaya en la carpeta de al lado
+(`C:\pitaya`), traduce el juego y lo enlaza. Lo explica su `docs/PITAYA.md`.
 
 ## Medir en la consola
 

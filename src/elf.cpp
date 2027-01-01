@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <set>
 #include <unordered_map>
 
 namespace pit {
@@ -21,11 +22,11 @@ enum : uint32_t { R_ABS64 = 257, R_PAG = 275, R_LO12 = 277, R_JUMP = 282, R_CALL
 
 bool escribir_elf(const std::string& ruta, const Imagen& im, Resultado& r, const Enlace& en, std::string& error) {
     const size_t N = r.f.size();
-    // Símbolos propios del final: texto, lento y una tabla por tramo de código.
+    // Símbolos propios del final: texto y una tabla por tramo de código.
     std::vector<const Tramo*> cod;
     for (auto& t : im.tramos) if (t.codigo) cod.push_back(&t);
     const int propios = S_FIJOS + int(N + r.hle.size());
-    const int s_texto = propios, s_lento = propios + 1, s_tabla = propios + 2;
+    const int s_texto = propios, s_entrar = propios + 1, s_tabla = propios + 2;
 
     // pit_indirecto: w16 trae la dirección del juego. Sirve para llamar (bl) y para saltar (b).
     Arm a;
@@ -50,7 +51,7 @@ bool escribir_elf(const std::string& ruta, const Imagen& im, Resultado& r, const
         a.c[salto].aj = NADA;
     }
     for (auto& x : al_lento) { a.c[x.first].w |= uint32_t(a.c.size() - x.first) << 5; a.c[x.first].aj = NADA; }
-    a.b_ext(s_lento);
+    a.b_ext(S_LENTO);
 
     std::vector<size_t> orden;
     std::vector<bool> ya(N);
@@ -82,15 +83,35 @@ bool escribir_elf(const std::string& ruta, const Imagen& im, Resultado& r, const
     };
     poner(a.c, 0);
     for (size_t k : orden) poner(r.f[k].c, r.f[k].pos);
+    // Entradas con el nombre que usa WiiCompiled: x0 trae su contexto y x1 lleva la función.
+    std::vector<uint32_t> puerta(N);
+    if (en.puertas)
+        for (size_t k : orden) {
+            const uint32_t p = puerta[k] = uint32_t(texto.size()) * 4;
+            const int64_t o = int64_t(r.f[k].pos) - int64_t(p), pag = (int64_t(r.f[k].pos) >> 12) - (int64_t(p) >> 12);
+            if (o >= -(1 << 20)) { texto.push_back(0x10000001u | (uint32_t(o) & 3) << 29 | (uint32_t(o >> 2) & 0x7FFFF) << 5); } // adr
+            else { // .text empieza en página (alineación 4096)
+                texto.push_back(0x90000001u | (uint32_t(pag) & 3) << 29 | (uint32_t(pag >> 2) & 0x7FFFF) << 5);
+                texto.push_back(0x91000021u | (r.f[k].pos & 0xFFF) << 10);
+            }
+            rel.push_back({texto.size() * 4, R_JUMP, uint32_t(s_entrar), 0});
+            texto.push_back(0x14000000u);
+        }
 
+    const std::set<uint32_t> fuera(r.fuera.begin(), r.fuera.end());
     Bytes ro;
     std::vector<uint64_t> tablas;
     for (auto* t : cod) {
         tablas.push_back(ro.v.size());
         std::vector<uint32_t> q(t->datos.size() / 4 + 1);
-        for (auto& f : r.f) if (f.ini >= t->dir && f.ini < t->fin()) q[(f.ini - t->dir) / 4] = f.pos;
+        for (auto& f : r.f) if (f.ini >= t->dir && f.ini < t->fin() && !fuera.count(f.ini)) q[(f.ini - t->dir) / 4] = f.pos;
         for (uint32_t x : q) ro.p(x);
     }
+
+    // Qué hay aquí, para que el motor lo compruebe: cuántas y sus direcciones, con 1 las que pasan por él.
+    const uint64_t lista = ro.v.size();
+    ro.p(uint32_t(N));
+    for (auto& f : r.f) ro.p(f.ini | uint32_t(fuera.count(f.ini)));
 
     // Símbolos: los locales primero, como pide ELF.
     std::string nom(1, '\0');
@@ -110,12 +131,20 @@ bool escribir_elf(const std::string& ruta, const Imagen& im, Resultado& r, const
     const uint32_t locales = uint32_t(sim.size());
     for (int k = 0; k < S_INDIRECTO; ++k) agrega(k, {nombre(kExt[k]), 0x10, 0, 0, 0, 0});
     agrega(S_INDIRECTO, {nombre("pit_indirecto"), 0x12, 0, 1, 0, a.c.size() * 4});
-    agrega(s_lento, {nombre("pit_s_lento"), 0x10, 0, 0, 0, 0});
     for (size_t k = 0; k < N; ++k) {
         char b[16];
         std::snprintf(b, sizeof b, "%08X", r.f[k].ini);
         agrega(S_FIJOS + int(k), {nombre(en.prefijo + b), 0x12, 0, 1, r.f[k].pos, r.f[k].c.size() * 4});
     }
+    if (en.puertas) {
+        agrega(s_entrar, {nombre("pit_w_entrar"), 0x10, 0, 0, 0, 0});
+        for (size_t k = 0; k < N; ++k) {
+            char b[16];
+            std::snprintf(b, sizeof b, "func_%08X", r.f[k].ini);
+            sim.push_back({nombre(b), 0x12, 0, 1, puerta[k], 0});
+        }
+    }
+    sim.push_back({nombre("pit_lista"), 0x11, 0, 3, lista, 4 * (N + 1)});
     for (size_t k = 0; k < r.hle.size(); ++k) agrega(S_FIJOS + int(N + k), {nombre(r.hle[k]), 0x10, 0, 0, 0, 0});
 
     Bytes o;
@@ -127,7 +156,7 @@ bool escribir_elf(const std::string& ruta, const Imagen& im, Resultado& r, const
         sec.push_back({n, tipo, fl, o.v.size(), t, link, info, al, ent});
         o.v.insert(o.v.end(), static_cast<const uint8_t*>(d), static_cast<const uint8_t*>(d) + t);
     };
-    seccion(".text", 1, 6, texto.data(), texto.size() * 4, 0, 0, 16, 0);
+    seccion(".text", 1, 6, texto.data(), texto.size() * 4, 0, 0, 4096, 0);
     Bytes br;
     for (auto& x : rel) { br.p(x.o); br.p(uint64_t(id[x.sim]) << 32 | x.tipo); br.p(x.mas); }
     seccion(".rela.text", 4, 0x40, br.v.data(), br.v.size(), 4, 1, 8, 24);

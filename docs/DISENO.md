@@ -51,6 +51,7 @@ Un archivo de texto, una orden por línea:
 hle 80004000 mi_funcion     # la sustituye una función de C: void mi_funcion(PitCtx*)
 exacta 80004000             # quien la llama lee registros que el convenio da por perdidos
 salta 80004000              # no traducirla
+fuera 80004000              # traducirla, pero llamarla a través del motor, que puede tener otra
 r2 80500000                 # por si no se halla en el arranque
 ```
 
@@ -62,20 +63,33 @@ r2 80500000                 # por si no se halla en el arranque
 - `psq_l` y `psq_st` con enteros, `frsqrte`, `fres` y los registros de la Wii pasan por C, que es lento.
 - No hay interrupciones a mitad de un bucle.
 
-## Lo que falta para un juego
+## Con WiiCompiled
 
-1. Un adaptador entre `CpuContext` de WiiCompiled y `PitCtx`. Los enteros coinciden. Los decimales no: las funciones del
-   motor leen y devuelven un doble en `fpr[n].d`.
-2. Las funciones que el motor sustituye no se traducen: se marcan con `salta` y `pit_lento` las busca en su registro, que
-   ya tiene un invocador por dirección.
-3. El camino contrario: cada `func_XXXXXXXX(CpuContext*)` que llama el motor debe entrar en el código de Pitaya.
-4. Escribir en la cola gráfica (0xCC008000) sin pasar por C.
+`--wiicompiled` añade `func_XXXXXXXX(CpuContext*)` por cada función: enlazado primero, gana a las del runtime.
+`rt/wiicompiled.cpp` hace el paso entre los dos lados:
+
+- **Del motor al juego** (`pit_w_entrar`): copia los enteros de `CpuContext` y f1–f13 como dobles; al volver deja f1–f4.
+- **Del juego al motor** (`pit_lento`): lo mismo al revés. f14–f31 se guardan en la pila, porque mientras tanto puede
+  correr otro hilo del juego sobre el mismo `PitCtx`.
+- Las funciones marcadas con `fuera` no están en la tabla de punteros y sus llamadas directas también salen por
+  `pit_lento`. Son las nativas del runtime y las que se desvían con `--wrap`.
+- Registros especiales, `rfi`, `sc` y modos de redondeo: como los trata el traductor de WiiCompiled (`pit_especial`).
+- Al arrancar se compara la lista con el registro del runtime y se avisa de cualquier nativa que falte.
+- `PITAYA_CUENTA=1` dice al cerrar qué funciones del motor se llaman más.
+
+`--cola` escribe en la cola gráfica con `rt/cola.S`: dos lecturas, una comparación y dos escrituras, sin pasar por C.
+Mientras el runtime graba una lista de comandos (`pit_w_lista`) va por el camino normal.
+
+El código de Pitaya no lleva tablas de excepciones: una excepción de C++ no puede atravesarlo. Si una función del motor
+falla, se escribe el error con los registros y la cadena de llamadas, y se cierra.
 
 ## Pruebas
 
 - `pruebas/codificar.cpp`: cada instrucción del ensamblador, comparada con LLVM.
 - `pruebas/azar.cpp`: programas al azar. Registros, memoria, pila y accesos al hardware deben quedar igual que en el
   intérprete. Si algo falla, `MIRA=dirección` y `REG=número` dicen dónde se separan.
+- Los modos `motor` y `wc` de `azar`: lo mismo con parte de las funciones hechas por un motor de mentira y la cola
+  gráfica directa. `wc` usa el `rt/wiicompiled.cpp` de verdad y ensucia todo lo que otro hilo podría tocar.
 - `pruebas/comparar.sh`: funciones en C, traducidas como ahora y por Pitaya.
 
 Lo que ejecuta ARM64 en estas pruebas es `pruebas/emulador.hpp`, no un procesador. El banco es lo que confirma el

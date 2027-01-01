@@ -84,24 +84,28 @@
     \op x14, x15, [x17, #64]
 .endm
 .macro abrir // guarda lo que C puede ensuciar; deja w1, w2 y w3 con los argumentos
-    sub sp, sp, #592
+    sub sp, sp, #608
     stp x29, x30, [sp]
     pila stp
     volatiles stp
     mov w2, w17
     add x17, sp, #512
     volatiles2 stp
+    mrs x4, nzcv // ahí puede haber una comparación del juego todavía sin guardar
+    str x4, [sp, #592]
     mov x0, x28
     mov w1, w16
     mov w3, w18
 .endm
 .macro cerrar
+    ldr x17, [sp, #592]
+    msr nzcv, x17
     add x17, sp, #512
     volatiles2 ldp
     volatiles ldp
     pila ldp
     ldp x29, x30, [sp]
-    add sp, sp, #592
+    add sp, sp, #608
     ret
 .endm
 .macro func n

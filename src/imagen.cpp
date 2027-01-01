@@ -130,6 +130,7 @@ bool leer_ajustes(const std::string& ruta, Ajustes& a, std::string& e) {
         if (q == "hle" && bien && !x.empty()) a.hle[v] = x;
         else if (q == "exacta" && bien) a.exacta.insert(v);
         else if (q == "salta" && bien) a.salta.insert(v);
+        else if (q == "fuera" && bien) a.fuera.insert(v);
         else if (q == "r2" && bien) a.fijo[2] = v;
         else if (q == "r13" && bien) a.fijo[13] = v;
         else {
@@ -166,6 +167,7 @@ std::vector<Funcion> buscar_funciones(const Imagen& im, const std::map<uint32_t,
     meter(im.entrada);
     for (const auto& s : sim) meter(s.first);
     for (const auto& h : aj.hle) meter(h.first);
+    for (uint32_t d : aj.fuera) meter(d);
     std::vector<uint32_t> punteros;
     for (const auto& t : im.tramos) {
         if (t.codigo) ini.insert(t.dir);
@@ -236,6 +238,14 @@ std::vector<Funcion> buscar_funciones(const Imagen& im, const std::map<uint32_t,
             for (auto p = std::lower_bound(punteros.begin(), punteros.end(), f.ini); p != punteros.end() && *p < f.fin; ++p)
                 f.tabla.push_back(*p);
         r.push_back(std::move(f));
+    }
+    // Las que guardan o recuperan registros (_savegpr_14 … _savegpr_31) son etiquetas de una misma
+    // secuencia: cada una se queda con la suya completa, en vez de saltar de una en una.
+    for (size_t k = r.size(); k-- > 1;) {
+        Funcion &a = r[k - 1], &b = r[k];
+        if (a.fin != b.ini || !a.tabla.empty() || !b.tabla.empty() || (b.fin - a.ini) / 4 > 24 || aj.ajena(b.ini) || aj.ajena(a.ini)) continue;
+        const Ins u = decodificar(im.palabra(a.fin - 4));
+        if (!termina(u) && u.op != Op::malo) a.fin = b.fin;
     }
     return r;
 }

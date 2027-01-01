@@ -103,7 +103,10 @@ extern "C" void pit_psq_escribir(PitCtx* c, uint32_t a, uint32_t forma) {
     }
 }
 
+extern "C" __attribute__((weak)) int pit_especial(PitCtx*, uint32_t, uint32_t) { return 0; }
+
 extern "C" void pit_interpretar(PitCtx* c, uint32_t pc, uint32_t w) {
+    if (pit_especial(c, pc, w)) return;
     const Ins i = decodificar(w);
     uint32_t* r = c->gpr;
     const unsigned D = i.d(), A = i.a(), B = i.b(), C = i.c();

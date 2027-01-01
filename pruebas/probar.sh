@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prueba el compilador en la PC, sin ningún juego. Necesita g++, clang, lld y llvm.
 #   bash pruebas/probar.sh [programas]
+#   WC=/ruta/WiiCompiled bash pruebas/probar.sh     también el paso hacia su runtime (rt/wiicompiled.cpp)
 set -euo pipefail
 cd "$(dirname "$0")/.."; N="${1:-400}"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -14,8 +15,12 @@ for k, l in enumerate(open(sys.argv[1] + '/cod.txt')):
     if struct.unpack_from('<I', b, 4 * k)[0] != int(l[:8], 16): print('distinta:', l.strip()); mal = 1
 print('codificación: %d instrucciones iguales a las de LLVM' % (k + 1)); sys.exit(mal)
 P
-for f in rt/puente pruebas/ganchos; do clang --target=aarch64-linux-gnu -c "$f.S" -o "$T/$(basename $f).o"; done
+for f in rt/puente rt/cola pruebas/ganchos pruebas/cola_datos; do clang --target=aarch64-linux-gnu -c "$f.S" -o "$T/$(basename $f).o"; done
 g++ -std=c++17 -O2 -ffp-contract=off -pthread -w pruebas/azar.cpp src/ppc.cpp src/imagen.cpp src/traducir.cpp src/orden.cpp src/elf.cpp rt/interprete.cpp -o "$T/azar"
 S="${SEMILLA:-$RANDOM}"; echo "semilla $S"
-for m in "0 guardar" "0x1000000000 guardar" "0 todo" "0x1000000000 todo" "0 sin"; do echo "base y modo: $m"; "$T/azar" "$T" "$S" "$N" $m || mal "programas al azar"; S=$((S + N)); done
+for m in "0 guardar" "0x1000000000 guardar" "0 todo" "0x1000000000 todo" "0 sin" "0 guardar motor" "0x1000000000 guardar motor"; do echo "base y modo: $m"; "$T/azar" "$T" "$S" "$N" $m || mal "programas al azar"; S=$((S + N)); done
+if [ -n "${WC:-}" ]; then
+  bash pruebas/wc.sh "$WC" "$T" || mal "rt/wiicompiled.cpp no compila"
+  for m in "0x1000000000 guardar wc" "0x1000000000 todo wc"; do echo "base y modo: $m"; "$T/azar" "$T" "$S" "$N" $m || mal "programas al azar"; S=$((S + N)); done
+fi
 echo "TODO BIEN"

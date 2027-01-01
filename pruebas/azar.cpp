@@ -1,5 +1,6 @@
 // Programas PowerPC al azar: se ejecutan con el intérprete y traducidos, y todo debe quedar igual.
 //   azar CARPETA semilla cuantos [base] [io]
+#include <set>
 #include "maquina.hpp"
 #include <random>
 
@@ -14,6 +15,7 @@ bool uno_de(unsigned n) { return !al(n); }
 
 constexpr uint32_t kCod = 0x80004000, kDat = 0x80100000, kSim = 0x80104000, kDob = 0x80106000, kTab = 0x80108000, kR2 = 0x80100800, kR13 = 0x80104800, kPilaJ = 0x80200000, kFin = 0x80200100;
 // r31: enteros, r30: simples, r29: dobles. No se escriben.
+inline bool g_limpiar = false; // tras cada llamada directa: con el motor de por medio no vuelven parejas
 struct Gen {
     std::vector<uint32_t> c, tab;
     std::vector<uint32_t> ini, pub; // funciones ya hechas; las que se llaman por puntero
@@ -168,13 +170,13 @@ case 8: { const unsigned d = 14 + al(18); const int32_t o = -int32_t(4 * al(60))
     void io() {
         static const unsigned op[] = {32, 34, 40, 42, 36, 38, 44, 52};
         const unsigned k = al(8), q = libp();
-        const uint32_t a = 0xCC000000u + al(0x8000) * 4;
+        const uint32_t a = uno_de(2) ? 0xCC008000u : 0xCC000000u + al(0x8000) * 4;
         const unsigned d = k < 4 ? lib() : k == 7 ? fs() : cual();
         if (al(2)) { D_(15, q, 0, int32_t((a + 0x8000) >> 16)); D_(op[k], d == q && k < 7 ? 0 : d, q, int32_t(int16_t(a))); return; }
         if (k < 4 && !g_leer) return;
         // dirección que el compilador no conoce
         D_(32, q, 31, 0x3FF0); // ahí hay 0xCC008000
-        D_(op[k], d, q, entre(-16, 16) * 4);
+        D_(op[k], d, q, uno_de(2) ? 0 : entre(-16, 16) * 4);
     }
     void raras() {
         switch (al(7)) {
@@ -241,6 +243,7 @@ case 8: { const unsigned d = 14 + al(18); const int32_t o = -int32_t(4 * al(60))
                     const uint32_t d = ini[al(unsigned(ini.size()))];
                     if (uno_de(5)) { const unsigned f = al(8); comparar(f); e(16u << 26 | (al(2) ? 12u : 4u) << 21 | (4 * f + al(4)) << 16 | ((d - pc()) & 0xFFFC) | 1); }
                     else e(18u << 26 | ((d - pc()) & 0x3FFFFFC) | 1);
+                    if (g_limpiar) limpia();
                 } else {
                     limpia();
                     li32(12, pub[al(unsigned(pub.size()))]);
@@ -297,9 +300,19 @@ int g_reg = -1; // REG=n: primer valor distinto de ese registro
 std::vector<Paso> g_ref, g_arm;
 uint32_t g_mira = 0; // MIRA=dirección: quién cambia esa palabra
 
-bool referencia(PitCtx* c, uint32_t pc, uint64_t max) {
-    c->lr = kFin;
-    while (pc != kFin) {
+std::set<uint32_t> g_guarda; // al volver de estas, f14-f31 quedan como estaban (el motor no los toca)
+bool referencia(PitCtx* c, uint32_t pc, uint64_t max, uint32_t fin = kFin) {
+    c->lr = fin;
+    struct Marco { uint32_t vuelve; double ps[18][2]; };
+    std::vector<Marco> pila;
+    auto entrar = [&](uint32_t d) {
+        if (!g_guarda.count(d)) return;
+        pila.push_back({c->lr & ~3u, {}});
+        std::memcpy(pila.back().ps, &c->ps[14], sizeof pila.back().ps);
+    };
+    for (;;) {
+        while (!pila.empty() && pila.back().vuelve == pc) { std::memcpy(&c->ps[14], pila.back().ps, sizeof pila.back().ps); pila.pop_back(); }
+        if (pc == fin) break;
         if (!max--) return false;
         uint32_t w;
         std::memcpy(&w, c->mem + pc, 4);
@@ -313,7 +326,9 @@ bool referencia(PitCtx* c, uint32_t pc, uint64_t max) {
             }
             const uint32_t d = i.op == Op::bclr ? c->lr : i.op == Op::bcctr ? c->ctr : i.destino(pc);
             if (i.lk()) { if (va || true) c->lr = va ? pc + 4 : c->lr; }
+            const bool sale = va && (i.lk() || d < pc || d > pc);
             pc = va ? d & ~3u : pc + 4;
+            if (sale) entrar(pc);
             continue;
         }
         uint32_t m0 = 0, m1 = 0;
@@ -323,6 +338,7 @@ bool referencia(PitCtx* c, uint32_t pc, uint64_t max) {
         if (g_reg >= 0 && g_ref.size() < 2000000 && (g_ref.empty() || g_ref.back().v != c->gpr[g_reg])) g_ref.push_back({pc, c->gpr[g_reg]});
         if (!g_fatal.empty()) return false;
         pc += 4;
+        entrar(pc);
     }
     return true;
 }
@@ -358,10 +374,13 @@ int main(int n, char** v) {
     op.comprobar_leer = n > 5 && std::string(v[5]) == "todo";
     g_leer = op.comprobar_leer;
     op.hilos = 1;
+    const bool wc = n > 6 && std::string(v[6]) == "wc", motor = wc || (n > 6 && std::string(v[6]) == "motor");
+    g_limpiar = wc; // con --cola y funciones que pasan por el motor
+    op.cola = motor;
     uint8_t *A = memoria_juego(), *B = memoria_juego();
     if (const char* q = std::getenv("MIRA")) g_mira = uint32_t(std::strtoul(q, nullptr, 16));
     if (const char* q = std::getenv("REG")) g_reg = std::atoi(q);
-    uint64_t total = 0, g = 0, h = 0;
+    uint64_t directos = 0, total = 0, g = 0, h = 0;
     for (int t = 0; t < cuantos; ++t) {
         R.seed(sem + uint64_t(t));
         Gen G;
@@ -385,6 +404,7 @@ int main(int n, char** v) {
         std::memset(A + kPilaJ - 0x4000, 0, 0x4000);
         std::memcpy(A + kCod, tc.datos.data(), tc.datos.size());
         std::memcpy(A + kTab, td.datos.data(), td.datos.size());
+        if (motor) std::memcpy(B + kCod, tc.datos.data(), tc.datos.size()), std::memcpy(B + kTab, td.datos.data(), td.datos.size());
         im.tramos = {tc, td};
         std::memcpy(B + kDat, A + kDat, 0x20000);
         std::memset(B + kPilaJ - 0x4000, 0, 0x4000);
@@ -393,12 +413,17 @@ int main(int n, char** v) {
         aj.exacta = {entra};
         std::map<uint32_t, std::string> sim;
         for (uint32_t d : G.ini) sim[d] = "f";
+        if (motor) for (uint32_t d : G.pub) if (d != entra && uno_de(2)) aj.fuera.insert(d);
+        g_guarda.clear();
+        if (wc) g_guarda = aj.fuera;
         const auto fs = buscar_funciones(im, sim, aj);
         Resultado r = traducir(im, fs, aj, op);
         g += r.guest; h += r.host;
         std::string e;
+        Enlace en;
+        en.puertas = wc;
         const std::string obj = dir + "/azar.o", elf = dir + "/azar.elf";
-        if (!escribir_elf(obj, im, r, {}, e) || !enlazar(obj, elf, dir)) { std::printf("semilla %llu: %s\n", (unsigned long long)(sem + unsigned(t)), e.c_str()); return 1; }
+        if (!escribir_elf(obj, im, r, en, e) || !enlazar(obj, elf, dir, motor, wc)) { std::printf("semilla %llu: %s\n", (unsigned long long)(sem + unsigned(t)), e.c_str()); return 1; }
         PitCtx* a = static_cast<PitCtx*>(aligned_alloc(16, (sizeof(PitCtx) + 15) & ~size_t(15)));
         std::memset(a, 0, sizeof *a);
         for (auto& x : a->gpr) x = uno_de(4) ? al(40) : uint32_t(R());
@@ -406,9 +431,33 @@ int main(int n, char** v) {
         a->cr = uint32_t(R()); a->ctr = al(100); a->ca = al(2); a->xer = al(8) ? 0 : 0x80000000u;
         for (auto& x : a->ps) { x[0] = double(float(entre(-900, 900)) / 16); x[1] = double(float(entre(-900, 900)) / 32); }
         for (unsigned k = 2; k < 8; ++k) a->gqr[k] = k * 0x00010001u;
+        if (wc) for (int k = 1; k < 14; ++k) a->ps[k][1] = a->ps[k][0];
         Maquina M(B, op.base);
         if (!M.cargar(elf)) { std::puts("no pude cargar el ELF"); return 1; }
         *M.ctx = *a;
+        if (wc) {
+            M.preparar_wc();
+            *M.suyo = *a;
+            std::memcpy(static_cast<void*>(M.motor), a, 464);
+            M.motor->xer = a->xer | a->ca << 29;
+            M.motor->lr = kFin;
+            for (int k = 1; k < 14; ++k) std::memcpy(&M.motor->fpr_wc[k], &a->ps[k][0], 8);
+            // Una función del motor: de CpuContext a CpuContext. Las parejas de f14 a f31 no son cosa suya.
+            M.lento_wc = [&](PitCtx* m, uint32_t d) {
+                static PitCtx c;
+                std::memset(&c, 0, sizeof c);
+                std::memcpy(static_cast<void*>(&c), m, 464);
+                c.ca = c.xer >> 29 & 1, c.xer &= ~0x20000000u, c.mem = B;
+                for (int k = 0; k < 32; ++k) std::memcpy(&c.ps[k][0], &m->fpr_wc[k], 8), c.ps[k][1] = c.ps[k][0];
+                std::memcpy(&c.ps[14], &M.suyo->ps[14], sizeof c.ps[14] * 18);
+                c.ps[0][0] = M.suyo->ps[0][0], c.ps[0][1] = M.suyo->ps[0][1];
+                if (!aj.fuera.count(d)) { g_fatal = "sin traducir"; return; }
+                if (!referencia(&c, d, 3000000, c.lr)) { g_fatal = "motor"; return; }
+                c.xer |= c.ca << 29;
+                for (int k = 1; k < 14; ++k) std::memcpy(&c.fpr_wc[k], &c.ps[k][0], 8);
+                std::memcpy(static_cast<void*>(m), &c, 464);
+            };
+        }
         M.ctx->lr = kFin;
         std::vector<Io> ia, ib;
         a->mem = A;
@@ -416,12 +465,34 @@ int main(int n, char** v) {
         g_fatal.clear();
         if (!referencia(a, entra, 3000000)) { free(a); continue; }
         g_io = &ib;
+        // Lo que pasa por el motor lo ejecuta el intérprete, que vuelve a la instrucción siguiente.
+        g_lento = nullptr;
+        if (motor) g_lento = [&](PitCtx* c, uint32_t d) { if (!aj.fuera.count(d)) g_fatal = "sin traducir"; else if (!referencia(c, d, 3000000, c->lr)) g_fatal = "motor"; };
+        const uint64_t cola = M.sim.count("cola_prueba") ? M.sim["cola_prueba"] : 0;
+        const uint64_t cabe = al(64);
+        if (cola) { M.poner(M.sim["tuna_gx_libre"], cola); M.poner(M.sim["tuna_gx_tope"], cola + cabe); M.ctx->cola_aparte = uno_de(5); if (wc) M.suyo->cola_aparte = M.ctx->cola_aparte; }
+        const uint64_t dir_libre = cola ? M.sim["tuna_gx_libre"] : 0;
+        g_cola = nullptr;
+        if (cola && !M.ctx->cola_aparte) g_cola = [&](uint32_t bytes, uint32_t v) {
+            uint64_t p = M.leer(dir_libre);
+            for (unsigned k = bytes; k--;) M.pon_byte(p++, uint8_t(v >> 8 * k));
+            M.poner(dir_libre, p);
+            return true;
+        };
+
         char fn[20];
-        std::snprintf(fn, sizeof fn, "pit_f_%08X", entra);
+        std::snprintf(fn, sizeof fn, wc ? "func_%08X" : "pit_f_%08X", entra);
         uint32_t m0 = 0;
         if (g_mira) { std::memcpy(&m0, B + g_mira, 4); M.c.mira = [&](uint64_t pc) { uint32_t m1; std::memcpy(&m1, B + g_mira, 4); if (m1 != m0) std::printf("  arm  %llx %08x -> %08x\n", (unsigned long long)pc, __builtin_bswap32(m0), __builtin_bswap32(m1)), m0 = m1; }; }
         if (g_reg >= 0) { static const int h[32] = {8, 11, -1, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 19, 20, 21, 22, 23, 24, 25, 26, 27}; M.c.mira = [&](uint64_t pc) { const uint32_t x = uint32_t(M.c.x[h[g_reg]]); if (g_arm.empty() || g_arm.back().v != x) g_arm.push_back({pc, x}); }; }
         bool bien = M.correr(fn);
+        if (wc) { // lo que queda en CpuContext, más lo que no pasa por él
+            const PitCtx s = *M.suyo;
+            std::memcpy(static_cast<void*>(M.ctx), M.motor, 464);
+            M.ctx->ca = M.ctx->xer >> 29 & 1, M.ctx->xer &= ~0x20000000u;
+            std::memcpy(M.ctx->ps, s.ps, sizeof s.ps);
+            for (int k = 1; k < 5; ++k) std::memcpy(&M.ctx->ps[k][0], &M.motor->fpr_wc[k], 8);
+        }
         std::string q = M.c.error;
         auto raro = [&](const std::string& s) { if (bien) q = s, bien = false; };
         auto hx = [](uint64_t x) { return emu::Cpu::hex(x); };
@@ -432,7 +503,22 @@ int main(int n, char** v) {
         if (a->lr != M.ctx->lr) raro("lr: " + hx(a->lr) + " / " + hx(M.ctx->lr));
         if (a->ca != M.ctx->ca) raro("acarreo");
         if (a->xer != M.ctx->xer) raro("xer");
-        for (int k = 0; k < 32; ++k) for (int l = 0; l < 2; ++l) if (!igual(a->ps[k][l], M.ctx->ps[k][l])) raro("f" + std::to_string(k) + "." + std::to_string(l) + ": " + std::to_string(a->ps[k][l]) + " / " + std::to_string(M.ctx->ps[k][l]));
+        for (int k = 0; k < 32; ++k) for (int l = 0; l < 2; ++l) if (!(wc && k < 14 && (l || !k || k > 4)) && !igual(a->ps[k][l], M.ctx->ps[k][l])) raro("f" + std::to_string(k) + "." + std::to_string(l) + ": " + std::to_string(a->ps[k][l]) + " / " + std::to_string(M.ctx->ps[k][l]));
+        g_cola = nullptr;
+        if (cola) { // los bytes de la cola, en orden
+            std::vector<uint8_t> qa, qb;
+            auto separa = [](std::vector<Io>& x, std::vector<uint8_t>& q) {
+                std::vector<Io> o;
+                for (auto& i : x) if (i.que == 'e' && i.dir == 0xCC008000u) for (unsigned k = i.n; k--;) q.push_back(uint8_t(i.v >> 8 * k)); else o.push_back(i);
+                x = o;
+            };
+            const uint64_t fin = M.leer(M.sim["tuna_gx_libre"]);
+            if (fin < cola || fin > cola + 65536) raro("puntero de la cola");
+            else for (uint64_t p = cola; p < fin; ++p) qb.push_back(M.byte(p));
+            directos += std::min<uint64_t>(qb.size(), cabe);
+            separa(ia, qa); separa(ib, qb);
+            if (qa != qb) raro("cola gráfica: " + std::to_string(qa.size()) + " / " + std::to_string(qb.size()) + " bytes");
+        }
         if (!(ia == ib)) raro("accesos al hardware: " + std::to_string(ia.size()) + " / " + std::to_string(ib.size()));
         for (uint32_t d = kDat; d < kTab && bien; d += 4) {
             uint32_t x, y;
@@ -459,4 +545,5 @@ int main(int n, char** v) {
         ++total;
     }
     std::printf("%llu programas iguales (%llu instrucciones PowerPC, %.2f ARM64 por una)\n", (unsigned long long)total, (unsigned long long)g, double(h) / double(g));
+    if (motor) std::printf("  %llu bytes por la vía directa de la cola\n", (unsigned long long)directos);
 }

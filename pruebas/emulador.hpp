@@ -132,6 +132,8 @@ private:
         if ((w & 0xFFFFFFE0) == 0xD51BD040) { tls = r(d); return true; } // msr tpidr_el0
         if ((w & 0xFFFFF01F) == 0xD503201F || (w & 0xFFFFF000) == 0xD5033000) return true; // hint, barreras
         if ((w & 0xFFFFFFE0) == 0xD53BD040) { e(d, tls, true); return true; }              // mrs tpidr_el0
+        if ((w & 0xFFFFFFE0) == 0xD53B4200) { e(d, u64(N) << 31 | u64(Z) << 30 | u64(C) << 29 | u64(V) << 28, true); return true; } // mrs nzcv
+        if ((w & 0xFFFFFFE0) == 0xD51B4200) { const u64 q = r(d); N = q >> 31 & 1; Z = q >> 30 & 1; C = q >> 29 & 1; V = q >> 28 & 1; return true; }
         if ((w & 0xFFFFFFE0) == 0xD53B4400) { e(d, fpcr, true); return true; }             // mrs fpcr
         if ((w & 0xFFFFFFE0) == 0xD51B4400) { fpcr = r(d); return true; }                  // msr fpcr (sin efecto aquí)
         // --- inmediatos ---
@@ -267,6 +269,12 @@ private:
             if (L) std::memcpy(l, p, t); else std::memcpy(p, l, t);
             ++(L ? lecturas : escrituras);
             if (w >> 23 & 1) x[n] += m == 31 ? t : x[m];
+            return true;
+        }
+        if ((w & 0x3FA00000) == 0x08800000) { // ldar, stlr: un solo hilo
+            const unsigned t = 1u << (w >> 30);
+            u8* p = mem(x[n], t);
+            if (w >> 22 & 1) { u64 q = 0; std::memcpy(&q, p, t); e(d, q, true); } else { const u64 q = r(d); std::memcpy(p, &q, t); }
             return true;
         }
         if ((w & 0x3A000000) == 0x28000000) return pares(w);

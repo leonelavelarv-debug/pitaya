@@ -13,12 +13,14 @@ static void ayuda() {
         "  pitaya main.dol -o juego.o [opciones]\n\n"
         "  --simbolos symbols.txt     funciones, en el formato de dtk o MAP_rels.txt; se repite. Sin esto las busca\n"
         "  --desconocidas lista.txt   guarda las palabras que no son PowerPC\n"
-        "  --ajustes juego.txt        hle, exacta, salta, r2, r13 (ver docs/DISENO.md)\n"
+        "  --ajustes juego.txt        hle, exacta, salta, fuera, r2, r13 (ver docs/DISENO.md)\n"
         "  --modulo DIR:archivo       código ya enlazado en esa dirección (hexadecimal); se repite\n"
         "  --datos DIR:archivo        datos ya enlazados; ayudan a hallar funciones y tablas\n"
         "  --orden lista.txt          funciones que van juntas al principio (func_XXXXXXXX o la dirección)\n"
         "  --base N                   dirección real del 0 del juego: 0 (por defecto) o una potencia de dos, p. ej. 0x1000000000\n"
         "  --io fallo|guardar|todo    qué accesos por puntero se miran (por defecto, guardar)\n"
+        "  --cola                     la cola gráfica se escribe directamente (rt/cola.S)\n"
+        "  --wiicompiled              añade func_XXXXXXXX, para enlazar en lugar de su código traducido\n"
         "  --prefijo P                nombre de las funciones (pit_f_)\n"
         "  --sin-orden                no reordenar instrucciones\n"
         "  --hilos N");
@@ -55,7 +57,9 @@ int main(int n, char** v) {
             if (m != "fallo" && m != "guardar" && m != "todo") return falla("--io: fallo, guardar o todo");
             op.comprobar_io = m != "fallo";
             op.comprobar_leer = m == "todo";
-        } else if (a == "--prefijo") en.prefijo = sig();
+        } else if (a == "--cola") op.cola = true;
+        else if (a == "--wiicompiled") en.puertas = true;
+        else if (a == "--prefijo") en.prefijo = sig();
         else if (a == "--desconocidas") lista = sig();
         else if (a == "--sin-orden") op.reordenar = false;
         else if (a == "--hilos") op.hilos = unsigned(std::atoi(sig().c_str()));
@@ -80,6 +84,11 @@ int main(int n, char** v) {
     const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("%zu funciones, %llu instrucciones PowerPC -> %llu ARM64 (%.2f por una), %.1f s\n", fs.size(), (unsigned long long)r.guest,
                 (unsigned long long)r.host, double(r.host) / double(r.guest ? r.guest : 1), s);
+    if (!aj.fuera.empty()) {
+        size_t si = 0;
+        for (auto& f : fs) si += aj.fuera.count(f.ini);
+        std::printf("a través del motor: %zu de %zu\n", si, aj.fuera.size());
+    }
     for (auto& f : aj.fijo) std::printf("r%u = %08X\n", f.first, f.second);
     std::printf("traducidas: %llu; por el intérprete: %llu\n", (unsigned long long)r.nativas, (unsigned long long)r.interpretadas);
     for (auto& x : r.raras) std::printf("  %-8s %llu\n", x.first.c_str(), (unsigned long long)x.second);

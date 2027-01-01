@@ -24,6 +24,8 @@ struct Funcion {
 struct Ajustes {
     std::map<uint32_t, std::string> hle;
     std::set<uint32_t> exacta, salta;
+    std::set<uint32_t> fuera; // se traducen, pero se las llama a través del motor, que puede tener otra
+    bool ajena(uint32_t d) const { return fuera.count(d) || hle.count(d); }
     std::map<unsigned, uint32_t> fijo; // r2 y r13
 };
 

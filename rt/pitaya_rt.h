@@ -17,11 +17,14 @@ typedef struct PitCtx {
     float par[2]; // ídem, para psq_l y psq_st
     uint32_t spr[16];
     uint8_t* mem; // dirección real del 0 del juego
+    void* motor;          // el contexto del motor (CpuContext en WiiCompiled)
+    uint32_t cola_aparte; // distinto de 0: los comandos gráficos van por pit_io_escribir (rt/cola.S)
+    uint32_t hueco;
 } PitCtx;
 
 // puente.S usa estos números.
 #ifdef __cplusplus
-static_assert(offsetof(PitCtx, ps) == 464 && offsetof(PitCtx, ca) == 976 && offsetof(PitCtx, par) == 984 && offsetof(PitCtx, mem) == 1056, "cambió el contexto");
+static_assert(offsetof(PitCtx, ps) == 464 && offsetof(PitCtx, ca) == 976 && offsetof(PitCtx, par) == 984 && offsetof(PitCtx, mem) == 1056 && offsetof(PitCtx, motor) == 1064 && offsetof(PitCtx, cola_aparte) == 1072 && sizeof(PitCtx) == 1080, "cambió el contexto");
 extern "C" {
 #endif
 // Las pone el motor.
@@ -32,6 +35,9 @@ uint64_t pit_tiempo(PitCtx*);                    // registro TB
 void pit_fatal(PitCtx*, uint32_t pc, uint32_t palabra);
 double pit_frsqrte(double);
 double pit_fres(double);
+
+// Opcional: instrucciones que el motor atiende a su manera (registros especiales…). 1 si ya está hecha.
+int pit_especial(PitCtx*, uint32_t pc, uint32_t palabra);
 
 // Las pone Pitaya.
 void pit_interpretar(PitCtx*, uint32_t pc, uint32_t palabra); // una instrucción poco común

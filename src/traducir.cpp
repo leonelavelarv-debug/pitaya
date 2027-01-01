@@ -12,7 +12,7 @@
 namespace pit {
 
 const char* const kExt[S_FIJOS] = {"pit_s_leer", "pit_s_escribir", "pit_s_psq_l", "pit_s_psq_st", "pit_s_frsqrte",
-                                   "pit_s_fres", "pit_s_interp", "pit_s_interp_e", "pit_s_hle", "pit_indirecto"};
+                                   "pit_s_fres", "pit_s_interp", "pit_s_interp_e", "pit_s_hle", "pit_s_lento", "pit_s_cola1", "pit_s_cola2", "pit_s_cola4", "pit_s_escribir_c", "pit_indirecto"};
 namespace {
 
 // Reparto de registros.
@@ -183,7 +183,7 @@ public:
         for (auto& h : a.hle) if (!hle_idx.count(h.second)) hle_idx[h.second] = int(hle.size()), hle.push_back(h.second);
     }
     int func(uint32_t d) const { auto it = idx.find(d); return it == idx.end() ? -1 : it->second; }
-    bool es_hle(int f) const { return aj.hle.count(fs[size_t(f)].ini); }
+    bool ajena(int f) const { return f < 0 || aj.ajena(fs[size_t(f)].ini); } // no se sabe qué hará
     void analizar(size_t n);
     bool vida(size_t n);
     Vivos transferir(size_t n, const Ins& i, uint32_t pc, Vivos v, bool propaga);
@@ -250,13 +250,13 @@ Vivos Programa::transferir(size_t n, const Ins& i, uint32_t pc, Vivos v, bool pr
     auto fuera = [&](uint32_t d, bool llamada) { // llamada o salto a otra función
         const int t = func(d);
         if (!llamada) {
-            if (t < 0 || es_hle(t)) return kArg | sale[n];
+            if (ajena(t)) return kArg | sale[n];
             if (propaga) sale[size_t(t)] |= sale[n];
             return entra[size_t(t)];
         }
         const Vivos raros = y(sin(v, kRet), kVolatil); // lo que no debería esperarse de una llamada
         Vivos r = sin(v, kVolatil) | raros;
-        if (t < 0 || es_hle(t)) return r | kArg;
+        if (ajena(t)) return r | kArg;
         if (propaga) sale[size_t(t)] |= raros;
         return r | entra[size_t(t)];
     };
@@ -298,7 +298,7 @@ bool Programa::vida(size_t n) {
             const bool acaba = (u.op == Op::b && !u.lk()) || ((u.op == Op::bc || u.op == Op::bclr || u.op == Op::bcctr) && !u.lk() && (u.bo() & 0x14) == 0x14) || u.op == Op::rfi;
             if (!acaba && b.fin == a.in.size()) { // sigue en la función de al lado
                 const int t = func(f.fin);
-                v |= t < 0 || es_hle(t) ? kArg | sale[n] : entra[size_t(t)];
+                v |= ajena(t) ? kArg | sale[n] : entra[size_t(t)];
                 if (t >= 0) sale[size_t(t)] |= sale[n];
             }
             b.sale = v;
@@ -356,7 +356,8 @@ private:
     void pon(int l) { etq[size_t(l)] = int(a.c.size()); }
     unsigned T() { static const unsigned t[4] = {T0, T1, T2, T3}; if (nt > 3) std::abort(); return t[nt++]; }
     unsigned TV() { return 28 + (nv++ & 3); }
-    int ext(uint32_t d) const { const int t = P.func(d); return t < 0 ? -1 : S_FIJOS + t; }
+    // A dónde se salta para llegar a la función d. Las que no son de aquí reciben su dirección en T0.
+    int ext(uint32_t d) const { const int t = P.func(d); return t < 0 ? S_INDIRECTO : P.aj.fuera.count(d) ? S_LENTO : S_FIJOS + t; }
     static uint32_t bit(unsigned r) { return 1u << r; }
 
     // Código apartado: lo que casi nunca se ejecuta va al final de la función.
@@ -598,6 +599,9 @@ private:
         a.bl_ext(e);
         if (!marco) a.mov(30, T3, true);
     }
+    // Guardar por un puntero que puede ser del hardware: T0 dirección, T1 bytes, T2 dato.
+    void escribir_io(unsigned bytes) { a.mov32(T1, bytes); auxiliar(op.cola ? S_ESCRIBIR_C : S_ESCRIBIR); }
+    bool es_cola(const Dir& d) const { return op.cola && d.sabida && d.v == 0xCC008000u; }
     void raro(const Ins& i, bool entero) {
         firmes();
         guarda_cr(ant.cr);
@@ -656,27 +660,28 @@ private:
     void a_otra(uint32_t d) { // salto sin regreso a otra función
         const int e = ext(d);
         firmes();
-        const Vivos v = e < 0 ? kArg | P.sale[n_] : P.es_hle(P.func(d)) ? kArg | P.sale[n_] : P.entra[size_t(P.func(d))];
+        const Vivos v = P.ajena(P.func(d)) ? kArg | P.sale[n_] : P.entra[size_t(P.func(d))];
         guarda_cr(v.cr);
         normaliza(v);
         salir_marco();
-        if (e < 0) { a.mov32(T0, d); a.b_ext(S_INDIRECTO); }
-        else a.b_ext(e);
+        if (e < S_FIJOS) a.mov32(T0, d);
+        a.b_ext(e);
     }
     void volver() { firmes(); guarda_cr(P.sale[n_].cr); normaliza(P.sale[n_]); salir_marco(); a.ret(); }
     void llamar(uint32_t d) {
         const int e = ext(d);
-        const Vivos vivo = e >= 0 && !P.es_hle(P.func(d)) ? P.entra[size_t(P.func(d))] : kArg;
+        const Vivos vivo = P.ajena(P.func(d)) ? kArg : P.entra[size_t(P.func(d))];
         firmes();
         const Vivos v = ant | vivo;
         guarda_cr(v.cr);
         normaliza(v);
         aviso_lr(d);
-        if (e < 0) { a.mov32(T0, d); a.bl_ext(S_INDIRECTO); }
-        else a.bl_ext(e);
+        if (e < S_FIJOS) a.mov32(T0, d);
+        a.bl_ext(e);
         tras_llamada();
     }
-    bool c0_vivo(unsigned campo) const { return des.cr & crf(campo); }
+    uint32_t lejos = 0; // bits de CR vivos si este salto sale de la función
+    bool c0_vivo(unsigned campo) const { return (des.cr | lejos) & crf(campo); }
     // Salta a «si» cuando se cumple la condición de bc/bclr/bcctr; si no, sigue.
     // Devuelve si había alguna condición.
     template <class F> bool condicional(const Ins& i, F si) {
@@ -1031,18 +1036,18 @@ void Traductor::carga(const Ins& i) {
             else if (inv || !lt) a.mov(T2, dato);
             else if (lt == 2) a.rev(T2, dato);
             else a.rev16(T2, dato);
-            a.mov32(T1, 1u << (dob ? 2 : lt));
-            auxiliar(S_ESCRIBIR);
+            escribir_io(1u << (dob ? 2 : lt));
         };
         if (d.sabida && es_io(d.v)) { // el dato no puede estar en T0
             if (!v_ && dato == T0) { a.mov(T3, T0); dato = T3; }
             if (!marco && dato == T3) { a.mov(T2, T3); dato = T2; }
             if (!v_ && dato != CERO) { if (inv || !lt) a.mov(T2, dato); else if (lt == 2) a.rev(T2, dato); else a.rev16(T2, dato); dato = T2; }
-            a.mov32(T0, d.v);
+            const bool cola = es_cola(d) && !dob;
+            if (!cola) a.mov32(T0, d.v);
             if (v_) { a.fmov_xd(T2, dato); if (!dob) a.rev(T2, T2); else a.e(0xDAC00C00u | T2 << 5 | T2, X(T2), X(T2)), a.lsrx(T2, T2, 32); }
             else if (dato == CERO) a.movz(T2, 0, 0);
-            a.mov32(T1, 1u << (dob ? 2 : lt));
-            auxiliar(S_ESCRIBIR);
+            if (cola) auxiliar(S_COLA1 + int(lt));
+            else { a.mov32(T1, 1u << (dob ? 2 : lt)); auxiliar(S_ESCRIBIR); }
         } else if (!d.sabida && !seguro(A, idx) && op.comprobar_io && !v_ && (dato == T0 || dato == T3)) {
             // el camino lento usa T0 para la dirección y T3 para mirar
             const unsigned t = d.x == T1 ? T2 : T1;
@@ -1329,19 +1334,27 @@ if (__builtin_popcount(m) == 4) { const unsigned l = unsigned(__builtin_ctz(m)),
         } else {
             auto directo = [&] { a.mem(false, true, lt, 31, d.x, d.off); };
             auto lento = [&] { // una o dos palabras
+                if (es_cola(d)) { // la segunda también va a la cola: su dirección no cuenta
+                    a.fmov_xd(T2, 31);
+                    a.rev(T2, T2);
+                    auxiliar(S_COLA4);
+                    if (w) return;
+                    a.fmov_xd(T2, 31);
+                    a.lsrx(T2, T2, 32);
+                    a.rev(T2, T2);
+                    return auxiliar(S_COLA4);
+                }
                 a.fmov_xd(T2, 31);
                 a.rev(T2, T2);
-                a.mov32(T1, 4);
                 if (!w) a.mem(false, false, 2, T0, rCTX, offsetof(PitCtx, res));
-                auxiliar(S_ESCRIBIR);
+                escribir_io(4);
                 if (w) return;
                 a.mem(true, false, 2, T0, rCTX, offsetof(PitCtx, res));
                 a.sumi(T0, T0, 4);
                 a.fmov_xd(T2, 31);
                 a.lsrx(T2, T2, 32);
                 a.rev(T2, T2);
-                a.mov32(T1, 4);
-                auxiliar(S_ESCRIBIR);
+                escribir_io(4);
             };
             acceso(d, A, idx, false, directo, lento);
         }
@@ -1374,7 +1387,7 @@ void Traductor::tabla_saltos() { // T0: destino; la tabla va detrás del código
 
 void Traductor::rama(const Ins& i, const Bloque& b) {
     nt = nv = 0;
-    propios = 0;
+    propios = lejos = 0;
     ++cu.nativas;
     const uint32_t sig = pc + 4;
     const bool siempre = i.op == Op::b || (i.bo() & 0x14) == 0x14;
@@ -1404,6 +1417,7 @@ void Traductor::rama(const Ins& i, const Bloque& b) {
             if (d != sig || !final_) a.b(l_bl[bl_de(d)]);
             return;
         }
+        if (!dentro) lejos = P.ajena(P.func(d)) ? kArg.cr | P.sale[n_].cr : P.entra[size_t(P.func(d))].cr;
         const Estado s0 = s;
         // ¿Hace falta código en el camino tomado?
         bool directo = false;
@@ -1448,6 +1462,7 @@ void Traductor::rama(const Ins& i, const Bloque& b) {
         a.b_ext(S_INDIRECTO);
     };
     if (siempre) return salida();
+    lejos = lr ? P.sale[n_].cr : ant.cr | kArg.cr | P.sale[n_].cr;
     condicional(i, [&] { return aparte([&] { salida(); }); });
 }
 
@@ -1471,7 +1486,7 @@ void Traductor::bloque(size_t q) {
             rama(i, b);
             acaba = !i.lk() && (i.op == Op::b || (i.bo() & 0x14) == 0x14);
         } else una(i);
-        if (i.op == Op::rfi) { a.ret(); acaba = true; }
+        if (i.op == Op::rfi) { salir_marco(); a.ret(); acaba = true; }
     }
     if (acaba) return;
     nt = nv = 0;
@@ -1628,6 +1643,7 @@ Resultado traducir(const Imagen& im, const std::vector<Funcion>& fs, const Ajust
     P.todo_vida();
     Resultado r;
     r.hle = P.hle;
+    r.fuera.assign(aj.fuera.begin(), aj.fuera.end());
     r.f.resize(fs.size());
     std::atomic<size_t> sig{0};
     std::mutex m;
