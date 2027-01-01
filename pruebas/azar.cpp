@@ -146,11 +146,12 @@ case 8: { const unsigned d = 14 + al(18); const int32_t o = -int32_t(4 * al(60))
     void decimal() {
         const unsigned d = fs(), a = fs(), b = fs(), cc = fs();
         switch (al(22)) {
-        case 0: case 1: A_(59, d, a, b, 0, 21); break;
-        case 2: A_(59, d, a, b, 0, 20); break;
-        case 3: case 4: A_(59, d, a, 0, cc, 25); break;
-        case 5: A_(59, d, a, b, 0, 18); break;
-        case 6: case 7: A_(59, d, a, b, cc, 28 + al(4)); break;
+        // en estas, cualquier operando puede ser un doble
+        case 0: case 1: A_(59, d, ff(), ff(), 0, 21); break;
+        case 2: A_(59, d, ff(), ff(), 0, 20); break;
+        case 3: case 4: A_(59, d, ff(), 0, ff(), 25); break;
+        case 5: A_(59, d, ff(), ff(), 0, 18); break;
+        case 6: case 7: A_(59, d, ff(), ff(), ff(), 28 + al(4)); break;
         case 8: A_(63, fd(), ff(), ff(), 0, 20 + al(2)); break;
         case 9: A_(63, fd(), ff(), 0, ff(), 25); break;
         case 10: A_(63, fd(), ff(), ff(), ff(), 28 + al(4)); break;

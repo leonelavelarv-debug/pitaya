@@ -23,7 +23,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PITAYA_VERSION "0.2.2"
+#define PITAYA_VERSION "0.2.3"
 
 static_assert(offsetof(CpuContext, gpr) == offsetof(PitCtx, gpr) && offsetof(CpuContext, cr) == offsetof(PitCtx, cr) && offsetof(CpuContext, xer) == offsetof(PitCtx, xer) &&
               offsetof(CpuContext, fpscr) == offsetof(PitCtx, fpscr) && offsetof(CpuContext, gqr) == offsetof(PitCtx, gqr), "CpuContext cambió");

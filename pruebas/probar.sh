@@ -19,8 +19,10 @@ for f in rt/puente rt/cola pruebas/ganchos pruebas/cola_datos; do clang --target
 g++ -std=c++17 -O2 -ffp-contract=off -pthread -w pruebas/azar.cpp src/ppc.cpp src/imagen.cpp src/traducir.cpp src/orden.cpp src/elf.cpp rt/interprete.cpp -o "$T/azar"
 S="${SEMILLA:-$RANDOM}"; echo "semilla $S"
 for m in "0 guardar" "0x1000000000 guardar" "0 todo" "0x1000000000 todo" "0 sin" "0 guardar motor" "0x1000000000 guardar motor"; do echo "base y modo: $m"; "$T/azar" "$T" "$S" "$N" $m || mal "programas al azar"; S=$((S + N)); done
+echo "programa en C, frente a esta PC:"; bash pruebas/nativa.sh || mal "programa en C"
 if [ -n "${WC:-}" ]; then
   bash pruebas/wc.sh "$WC" "$T" || mal "rt/wiicompiled.cpp no compila"
+  "$T/cuentas" || mal "cuentas distintas a las del runtime"
   for m in "0x1000000000 guardar wc" "0x1000000000 todo wc"; do echo "base y modo: $m"; "$T/azar" "$T" "$S" "$N" $m || mal "programas al azar"; S=$((S + N)); done
 fi
 echo "TODO BIEN"

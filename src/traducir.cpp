@@ -138,6 +138,7 @@ struct Estado {
     Forma f[32] = {};
     uint32_t real = 0;    // registros que ya llevan sumada la base (o siempre, con base 0)
     uint32_t ram = 0;     // punteros que ya se sabe que no son de los registros de la Wii
+    uint32_t uno = 0;     // decimales en doble cuyo ps0 cabe justo en simple
     uint32_t sabido = 0;  // valor conocido en k[]
     uint32_t flojo = 0;   // conocido y todavía sin escribir en su registro
     uint32_t k[32] = {};
@@ -146,7 +147,7 @@ struct Estado {
     bool pend = false;    // ese campo aún no está en rCR
     bool visto = false;
     bool operator==(const Estado& o) const {
-        if (real != o.real || ram != o.ram || sabido != o.sabido || flojo != o.flojo || nz != o.nz || pend != o.pend || (nz >= 0 && tipo != o.tipo) || visto != o.visto) return false;
+        if (real != o.real || ram != o.ram || uno != o.uno || sabido != o.sabido || flojo != o.flojo || nz != o.nz || pend != o.pend || (nz >= 0 && tipo != o.tipo) || visto != o.visto) return false;
         for (int r = 0; r < 32; ++r) if (f[r] != o.f[r] || ((sabido >> r & 1) && k[r] != o.k[r])) return false;
         return true;
     }
@@ -450,18 +451,21 @@ private:
     // --- Decimales ---
     static int32_t ps(unsigned r, int k = 0) { return int32_t(offsetof(PitCtx, ps) + 16 * r + 8 * unsigned(k)); }
     bool muere1(unsigned r) const { return !(des.f1 >> r & 1); }
-    void a_pareja(unsigned r) { const unsigned v = unsigned(kF[r]); if (s.f[r] == SIMPLE) a.dup_s(v, v, 0); else if (s.f[r] == DOBLE) a.estrechar(v, v); s.f[r] = PAREJA; }
+    void a_pareja(unsigned r) { const unsigned v = unsigned(kF[r]); if (s.f[r] == SIMPLE) a.dup_s(v, v, 0); else if (s.f[r] == DOBLE) a.estrechar(v, v); s.f[r] = PAREJA; s.uno |= bit(r); }
     void a_doble(unsigned r, bool con1) {
         const unsigned v = unsigned(kF[r]);
         if (s.f[r] == SIMPLE) { a.a_doble(v, v); if (con1) a.dup_d(v, v); }
         else if (s.f[r] == PAREJA) a.ensanchar(v, v);
+        if (s.f[r] != DOBLE) s.uno |= bit(r);
         s.f[r] = DOBLE;
     }
-    unsigned fs(unsigned r) { // ps0 en la vista s
+    bool justo(unsigned r) const { return (kF[r] >= 0 && s.f[r] != DOBLE) || (s.uno >> r & 1); }
+    unsigned en_doble(unsigned r) const { return kF[r] < 0 || s.f[r] == DOBLE; }
+    unsigned fs(unsigned r) { // ps0 en la vista s. Si no es justo, lo redondea: no sirve para operar
         if (kF[r] < 0) { const unsigned t = TV(); a.mem(true, true, 3, t, rCTX, ps(r)); a.a_simple(t, t); return t; }
         const unsigned v = unsigned(kF[r]);
         if (s.f[r] != DOBLE) return v;
-        if (muere1(r) && !(ant.f1 >> r & 1)) { a.a_simple(v, v); s.f[r] = SIMPLE; return v; }
+        if (justo(r) && muere1(r) && !(ant.f1 >> r & 1)) { a.a_simple(v, v); s.f[r] = SIMPLE; return v; }
         const unsigned t = TV();
         a.a_simple(t, v);
         return t;
@@ -470,7 +474,7 @@ private:
         if (kF[r] < 0) { const unsigned t = TV(); a.mem(true, true, 4, t, rCTX, ps(r)); a.estrechar(t, t); return t; }
         const unsigned v = unsigned(kF[r]);
         if (s.f[r] == PAREJA) return v;
-        if (s.f[r] == DOBLE && conserva) { const unsigned t = TV(); a.estrechar(t, v); return t; }
+        if (s.f[r] == DOBLE && (conserva || !justo(r))) { const unsigned t = TV(); a.estrechar(t, v); return t; }
         a_pareja(r);
         return v;
     }
@@ -484,12 +488,14 @@ private:
     }
     unsigned fv(unsigned r) { return kF[r] >= 0 ? unsigned(kF[r]) : TV(); }
     void fin_s(unsigned r, unsigned v) { // v: simple
+        s.uno |= bit(r);
         if (kF[r] >= 0) { s.f[r] = SIMPLE; return; }
         a.a_doble(v, v);
         a.dup_d(v, v);
         a.mem(false, true, 4, v, rCTX, ps(r));
     }
     void fin_p(unsigned r, unsigned v) {
+        s.uno |= bit(r);
         if (kF[r] >= 0) { s.f[r] = PAREJA; return; }
         a.ensanchar(v, v);
         a.mem(false, true, 4, v, rCTX, ps(r));
@@ -497,10 +503,10 @@ private:
     // Resultado doble: ps1 no cambia, y escribir en la vista d lo borraría.
     unsigned dd(unsigned r) { return kF[r] >= 0 && muere1(r) ? unsigned(kF[r]) : TV(); }
     void fin_d(unsigned r, unsigned v) {
-        if (kF[r] < 0) { a.mem(false, true, 3, v, rCTX, ps(r)); return; }
-        if (muere1(r)) { s.f[r] = DOBLE; return; }
-        a_doble(r, true);
-        a.ins_d0(unsigned(kF[r]), v);
+        if (kF[r] < 0) a.mem(false, true, 3, v, rCTX, ps(r));
+        else if (muere1(r)) s.f[r] = DOBLE;
+        else { a_doble(r, true); a.ins_d0(unsigned(kF[r]), v); }
+        s.uno &= ~bit(r);
     }
     void normaliza(const Vivos& v) { // deja los decimales vivos como los espera cualquier otra función
         for (unsigned r = 0; r < 32; ++r)
@@ -630,7 +636,7 @@ private:
         s.sabido = 0;
         s.real = op.base ? 2 : ~0u;
         s.ram = 0;
-        if (!entero) for (auto& x : s.f) x = DOBLE;
+        if (!entero) { for (auto& x : s.f) x = DOBLE; s.uno = 0; }
         ++cu.interpretadas;
         if (final_ && i.op == Op::malo) cu.malas.push_back({pc, i.w});
         else if (final_) ++cu.raras[nombre(i.op)];
@@ -666,6 +672,7 @@ private:
         }
         e.real &= y_.real;
         e.ram &= y_.ram;
+        for (int r = 0; r < 32; ++r) if (!((y_.uno >> r & 1) || y_.f[r] != DOBLE)) e.uno &= ~bit(unsigned(r)); else if (x.f[r] != DOBLE) e.uno |= bit(unsigned(r));
         e.flojo = 0;
         for (int r = 0; r < 32; ++r) if (!(y_.sabido >> r & 1) || x.k[r] != y_.k[r]) e.sabido &= ~bit(unsigned(r));
         e.nz = -1;
@@ -1082,11 +1089,27 @@ void Traductor::decimal(const Ins& i) {
     auto fin_neg = [&](unsigned v, bool dob) { a.f1(2, v, v, dob); };
     switch (i.op) {
     case Op::fadds: case Op::fsubs: case Op::fmuls: case Op::fdivs: {
-        const unsigned x = fs(A), z = fs(i.op == Op::fmuls ? C : B), d = fv(D);
+        // Los operandos pueden ser dobles de verdad: así pasa el juego de entero a decimal. Se opera en doble
+        // y se redondea al final. Con valores que caben en simple da lo mismo, y se elige lo más corto.
+        const unsigned Z = i.op == Op::fmuls ? C : B;
+        if (!justo(A) || !justo(Z) || (i.op != Op::fdivs && en_doble(A) && en_doble(Z) && A != Z)) {
+            const unsigned x = fd_(A), z = fd_(Z), d = fv(D);
+            a.f2(i.op == Op::fmuls ? 0 : i.op == Op::fdivs ? 1 : i.op == Op::fadds ? 2 : 3, d, x, z, true);
+            a.a_simple(d, d);
+            return fin_s(D, d);
+        }
+        const unsigned x = fs(A), z = fs(Z), d = fv(D);
         a.f2(i.op == Op::fmuls ? 0 : i.op == Op::fdivs ? 1 : i.op == Op::fadds ? 2 : 3, d, x, z, false);
         return fin_s(D, d);
     }
     case Op::fmadds: case Op::fmsubs: case Op::fnmadds: case Op::fnmsubs: {
+        if (!justo(A) || !justo(B) || !justo(C)) {
+            const unsigned x = fd_(A), c = fd_(C), b = fd_(B), d = fv(D);
+            a.f3(i.op == Op::fmsubs || i.op == Op::fnmsubs, d, x, c, b, true);
+            a.a_simple(d, d);
+            if (i.op == Op::fnmadds || i.op == Op::fnmsubs) fin_neg(d, false);
+            return fin_s(D, d);
+        }
         const unsigned x = fs(A), c = fs(C), b = fs(B), d = fv(D);
         a.f3(i.op == Op::fmsubs || i.op == Op::fnmsubs, d, x, c, b, false);
         if (i.op == Op::fnmadds || i.op == Op::fnmsubs) fin_neg(d, false);
@@ -1113,10 +1136,13 @@ void Traductor::decimal(const Ins& i) {
             s.f[D] = SIMPLE;
             return;
         }
+        const bool j = justo(B);
         const unsigned x = fd_(B), d = dd(D);
         a.f1(k, d, x, true);
         if (i.op == Op::fnabs) fin_neg(d, true);
-        return fin_d(D, d);
+        fin_d(D, d);
+        if (j) s.uno |= bit(D);
+        return;
     }
     case Op::fsel: {
         suelta_nz();
@@ -1144,7 +1170,7 @@ void Traductor::decimal(const Ins& i) {
         if (x != 28) a.f1(0, 28, x, true);
         auxiliar(i.op == Op::fres ? S_FRES : S_FRSQRTE);
         if (i.op == Op::fres) { const unsigned d = fv(D); a.a_simple(d, 28); return fin_s(D, d); }
-        if (kF[D] >= 0 && muere1(D)) { a.f1(0, unsigned(kF[D]), 28, true); s.f[D] = DOBLE; return; }
+        if (kF[D] >= 0 && muere1(D)) { a.f1(0, unsigned(kF[D]), 28, true); s.f[D] = DOBLE; s.uno &= ~bit(D); return; }
         return fin_d(D, 28);
     }
     case Op::fcmpu: case Op::fcmpo: case Op::ps_cmpu0: case Op::ps_cmpo0: {
@@ -1205,6 +1231,7 @@ void Traductor::decimal(const Ins& i) {
     case Op::ps_abs: case Op::ps_nabs: { const unsigned x = fp(B), d = fv(D); a.pabs(d, x); if (i.op == Op::ps_nabs) a.pneg(d, d); return fin_p(D, d); }
     case Op::ps_mr: {
         if (D == B) return;
+        if (justo(B)) s.uno |= bit(D); else s.uno &= ~bit(D);
         if (kF[B] >= 0 && kF[D] >= 0) { a.mov16(unsigned(kF[D]), unsigned(kF[B])); s.f[D] = s.f[B]; return; }
         const unsigned t = TV();
         if (kF[B] >= 0) { a_doble(B, true); a.mem(false, true, 4, unsigned(kF[B]), rCTX, ps(D)); }

@@ -60,6 +60,11 @@ uint32_t sumar(PitCtx* c, Ins i, uint32_t a, uint32_t b, uint32_t ca) {
 
 // La Wii redondea una sola vez a simple.
 float fma_s(double a, double c, double b) { return fmaf(float(a), float(c), float(b)); }
+// fmadds y las otras también aceptan dobles de verdad.
+float fma_d(double a, double c, double b) {
+    auto cabe = [](double v) { return double(float(v)) == v || v != v; };
+    return cabe(a) && cabe(c) && cabe(b) ? fma_s(a, c, b) : float(fma(a, c, b));
+}
 
 const int kTipo[8] = {0, 0, 0, 0, 4, 5, 6, 7};
 double escala(int e) { return ldexp(1.0, e); }
@@ -306,10 +311,10 @@ extern "C" void pit_interpretar(PitCtx* c, uint32_t pc, uint32_t w) {
     case Op::fsubs: simple(f[A][0] - f[B][0]); break;
     case Op::fmuls: simple(f[A][0] * f[C][0]); break;
     case Op::fdivs: simple(f[A][0] / f[B][0]); break;
-    case Op::fmadds: simple(fma_s(f[A][0], f[C][0], f[B][0])); break;
-    case Op::fmsubs: simple(fma_s(f[A][0], f[C][0], -f[B][0])); break;
-    case Op::fnmadds: simple(-fma_s(f[A][0], f[C][0], f[B][0])); break;
-    case Op::fnmsubs: simple(-fma_s(f[A][0], f[C][0], -f[B][0])); break;
+    case Op::fmadds: simple(fma_d(f[A][0], f[C][0], f[B][0])); break;
+    case Op::fmsubs: simple(fma_d(f[A][0], f[C][0], -f[B][0])); break;
+    case Op::fnmadds: simple(-fma_d(f[A][0], f[C][0], f[B][0])); break;
+    case Op::fnmsubs: simple(-fma_d(f[A][0], f[C][0], -f[B][0])); break;
     case Op::fres: simple(pit_fres(f[B][0])); break;
     case Op::fadd: f[D][0] = f[A][0] + f[B][0]; break;
     case Op::fsub: f[D][0] = f[A][0] - f[B][0]; break;

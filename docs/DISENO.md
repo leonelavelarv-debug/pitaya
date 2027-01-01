@@ -33,6 +33,10 @@ x16, x17, x18 y x29 son auxiliares, y x28 apunta al contexto (`rt/pitaya_rt.h`).
 La Wii guarda dos números por registro. Dentro de una función cada uno está en la forma que menos cuesta (simple, pareja
 o doble). Solo se pasa a la forma completa, dos dobles, donde otra función lo va a leer.
 
+Las operaciones simples (`fsubs`, `fmadds`…) aceptan dobles de verdad: el compilador del juego pasa de entero a decimal
+restando dos dobles con `fsubs`. Solo se opera en simple si se sabe que todos los operandos caben (`Estado::uno`); si no,
+se opera en doble y se redondea al final.
+
 ## Memoria
 
 `--base 0`: la dirección del juego es la real. Es lo más rápido, y el motor debe poner la memoria ahí.
@@ -92,6 +96,9 @@ falla, se escribe el error con los registros y la cadena de llamadas, y se cierr
   intérprete. Si algo falla, `MIRA=dirección` y `REG=número` dicen dónde se separan.
 - Los modos `motor` y `wc` de `azar`: lo mismo con parte de las funciones hechas por un motor de mentira y la cola
   gráfica directa. `wc` usa el `rt/wiicompiled.cpp` de verdad y ensucia todo lo que otro hilo podría tocar.
+- `pruebas/nativa.sh`: `programa.c`, compilado de seis maneras y traducido, frente a su ejecución en la PC. El árbitro no
+  es el intérprete de Pitaya, que puede tener el mismo error. Incluye formas propias de Metrowerks que clang no usa.
+- `pruebas/motor_cuentas.cpp`: parejas y datos comprimidos, frente a las funciones del runtime de WiiCompiled.
 - `pruebas/comparar.sh`: funciones en C, traducidas como ahora y por Pitaya.
 
 Lo que ejecuta ARM64 en estas pruebas es `pruebas/emulador.hpp`, no un procesador. El banco es lo que confirma el
