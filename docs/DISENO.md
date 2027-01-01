@@ -76,7 +76,8 @@ r2 80500000                 # por si no se halla en el arranque
   `pit_lento`. Son las nativas del runtime y las que se desvían con `--wrap`.
 - Registros especiales, `rfi`, `sc` y modos de redondeo: como los trata el traductor de WiiCompiled (`pit_especial`).
 - Al arrancar se compara la lista con el registro del runtime y se avisa de cualquier nativa que falte.
-- `PITAYA_CUENTA=1` dice al cerrar qué funciones del motor se llaman más.
+- `PITAYA_CUENTA=1`: nombra cada función del motor la primera vez que se usa, dice al cerrar cuáles se llaman más y,
+  seis veces en los primeros minutos, en qué función está el juego, sus registros y quién la llamó.
 
 `--cola` escribe en la cola gráfica con `rt/cola.S`: dos lecturas, una comparación y dos escrituras, sin pasar por C.
 Mientras el runtime graba una lista de comandos (`pit_w_lista`) va por el camino normal.

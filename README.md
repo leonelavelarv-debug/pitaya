@@ -5,7 +5,7 @@ Lee el `main.dol` de tu disco y escribe código máquina directamente: no pasa p
 
 No contiene código, datos ni imágenes de Nintendo.
 
-## Estado (0.2.1)
+## Estado (0.2.2)
 
 | Parte | Estado |
 |---|---|
@@ -16,7 +16,7 @@ No contiene código, datos ni imágenes de Nintendo.
 | Medición en la consola (`banco/`) | Hecha en la RG35XX H a 1,5 GHz: 1,36 veces más rápido con la memoria de WiiCompiled y 1,41 con la memoria en su dirección |
 | Traducir un juego | Skyward Sword (SOUE01) con sus módulos: 71 910 funciones y 3,1 millones de instrucciones en 2,8 s (0.1.0). El 99,86 % va directo; fuera de eso solo hay instrucciones del sistema y palabras que no son código |
 | Unirlo a WiiCompiled (`rt/wiicompiled.cpp`) | Hecho y probado en la PC con un motor de mentira |
-| Ejecutar un juego | En ello. Con biznaga-skyward (rama `experimental/pitaya`), la 0.2.0 arrancó en la consola y se cerró al iniciar los gráficos; la 0.2.1 corrige esa causa |
+| Ejecutar un juego | En ello. Con biznaga-skyward (rama `experimental/pitaya`), la 0.2.1 ya inicia los gráficos en la consola, pero el juego se queda parado antes del primer cuadro. La 0.2.2 dice en el registro dónde |
 
 Con 64 funciones de prueba, frente a la traducción actual de biznaga-skyward (WiiCompiled con páginas de 4 KiB y
 decimales compactos), las dos con el mismo resultado en memoria:
