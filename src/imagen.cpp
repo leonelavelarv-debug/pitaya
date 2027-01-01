@@ -128,6 +128,7 @@ bool leer_ajustes(const std::string& ruta, Ajustes& a, std::string& e) {
         const uint32_t v = uint32_t(std::strtoul(d.c_str(), &fin, 16));
         const bool bien = !d.empty() && !*fin;
         if (q == "hle" && bien && !x.empty()) a.hle[v] = x;
+        else if (q == "directa" && bien && !x.empty()) a.directa[v] = x;
         else if (q == "exacta" && bien) a.exacta.insert(v);
         else if (q == "salta" && bien) a.salta.insert(v);
         else if (q == "fuera" && bien) a.fuera.insert(v);
@@ -167,6 +168,7 @@ std::vector<Funcion> buscar_funciones(const Imagen& im, const std::map<uint32_t,
     meter(im.entrada);
     for (const auto& s : sim) meter(s.first);
     for (const auto& h : aj.hle) meter(h.first);
+    for (const auto& h : aj.directa) meter(h.first);
     for (uint32_t d : aj.fuera) meter(d);
     std::vector<uint32_t> punteros;
     for (const auto& t : im.tramos) {

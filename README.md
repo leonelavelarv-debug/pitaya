@@ -5,7 +5,7 @@ Lee el `main.dol` de tu disco y escribe código máquina directamente: no pasa p
 
 No contiene código, datos ni imágenes de Nintendo.
 
-## Estado (0.2.3)
+## Estado (0.3.0)
 
 | Parte | Estado |
 |---|---|
@@ -15,8 +15,8 @@ No contiene código, datos ni imágenes de Nintendo.
 | Pruebas: programas al azar contra un intérprete, un programa en C contra la PC, y las cuentas de parejas contra WiiCompiled | Pasan en la PC, con un emulador |
 | Medición en la consola (`banco/`) | Hecha en la RG35XX H a 1,5 GHz: 1,36 veces más rápido con la memoria de WiiCompiled y 1,41 con la memoria en su dirección |
 | Traducir un juego | Skyward Sword (SOUE01) con sus módulos: 71 910 funciones y 3,1 millones de instrucciones en 2,8 s (0.1.0). El 99,86 % va directo; fuera de eso solo hay instrucciones del sistema y palabras que no son código |
-| Unirlo a WiiCompiled (`rt/wiicompiled.cpp`) | Hecho y probado en la PC con un motor de mentira |
-| Ejecutar un juego | En ello, con biznaga-skyward (rama `experimental/pitaya`). La 0.2.2 iniciaba los gráficos y se quedaba en un bucle antes del primer cuadro, por pasar mal de entero a decimal; la 0.2.3 lo corrige |
+| Unirlo a WiiCompiled (`rt/wiicompiled.cpp`) | Hecho. La 0.3.0 acorta las salidas hacia el motor; probada en la PC, falta medirla en la consola |
+| Ejecutar un juego | Skyward Sword se juega en la RG35XX H con biznaga-skyward (rama `experimental/pitaya`): unos 25 minutos con la 0.2.3, con combates y menús, sin errores en el registro. Falta compararlo en la misma escena con la versión de WiiCompiled |
 
 Con 64 funciones de prueba, frente a la traducción actual de biznaga-skyward (WiiCompiled con páginas de 4 KiB y
 decimales compactos), las dos con el mismo resultado en memoria:

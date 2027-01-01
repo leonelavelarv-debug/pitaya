@@ -411,6 +411,7 @@ private:
         case 0x0E20D400: return carril([&](unsigned k) { return ca(n, k) + ca(m, k); });
         case 0x0EA0D400: return carril([&](unsigned k) { return ca(n, k) - ca(m, k); });
         case 0x2E20DC00: return carril([&](unsigned k) { return ca(n, k) * ca(m, k); });
+        case 0x0E20C400: return carril([&](unsigned k) { const float a = ca(n, k), b = ca(m, k); return a != a ? b : b != b ? a : a > b ? a : b; }); // fmaxnm
         case 0x2E20FC00: return carril([&](unsigned k) { return ca(n, k) / ca(m, k); });
         case 0x0E20CC00: return carril([&](unsigned k) { return std::fmaf(ca(n, k), ca(m, k), ca(d, k)); });
         case 0x0EA0CC00: return carril([&](unsigned k) { return std::fmaf(-ca(n, k), ca(m, k), ca(d, k)); });
@@ -430,6 +431,39 @@ private:
         case 0x2E200800: return carril([&](unsigned k) { return __builtin_bswap32(pal(n, k)); });
         case 0x0E200800: return carril([&](unsigned k) { return __builtin_bswap32(pal(n, k ^ 1)); });
         case 0x0EA00800: return carril([&](unsigned k) { return pal(n, k ^ 1); });
+        case 0x0E201800: return carril([&](unsigned k) { const u32 g = pal(n, k); return (g & 0x00FF00FFu) << 8 | (g >> 8 & 0x00FF00FFu); }); // rev16
+        case 0x2E21D800: return carril([&](unsigned k) { return float(pal(n, k)); });
+        case 0x0E21D800: return carril([&](unsigned k) { return float(i32(pal(n, k))); });
+        case 0x2EA1B800: return carril([&](unsigned k) { const double g = ca(n, k); return g != g || g <= 0 ? 0u : g >= 4294967295.0 ? ~0u : u32(g); });
+        case 0x0EA1B800: return carril([&](unsigned k) { return i32(satura(ca(n, k), false)); });
+        case 0x2E614800: case 0x0E614800: case 0x2E214800: case 0x0E214800: { // uqxtn, sqxtn
+            if (q) return false;
+            const bool sin = w >> 29 & 1, a8 = !(w >> 22 & 1);
+            const u8* o = reinterpret_cast<const u8*>(&v[n]);
+            u8 g[8] = {};
+            for (unsigned k = 0; k < (a8 ? 8u : 4u); ++k) {
+                i64 x_;
+                if (a8) { u16 t; std::memcpy(&t, o + 2 * k, 2); x_ = sin ? i64(t) : i64(int16_t(t)); } else { u32 t; std::memcpy(&t, o + 4 * k, 4); x_ = sin ? i64(t) : i64(i32(t)); }
+                const i64 lo = sin ? 0 : a8 ? -128 : -32768, hi = sin ? (a8 ? 255 : 65535) : (a8 ? 127 : 32767);
+                x_ = x_ < lo ? lo : x_ > hi ? hi : x_;
+                if (a8) g[k] = u8(x_); else { const u16 t = u16(x_); std::memcpy(g + 2 * k, &t, 2); }
+            }
+            v[d] = {{0, 0}};
+            std::memcpy(&v[d], g, 8);
+            return true;
+        }
+        case 0x2F08A400: case 0x0F08A400: case 0x2F10A400: case 0x0F10A400: { // ushll, sshll de 0
+            if (q) return false;
+            const bool sin = w >> 29 & 1, a8 = w >> 19 & 1;
+            u8 o[8], g[16];
+            std::memcpy(o, &v[n], 8);
+            for (unsigned k = 0; k < (a8 ? 8u : 4u); ++k) {
+                if (a8) { const u16 t = sin ? u16(o[k]) : u16(int16_t(int8_t(o[k]))); std::memcpy(g + 2 * k, &t, 2); }
+                else { u16 t; std::memcpy(&t, o + 2 * k, 2); const u32 z_ = sin ? u32(t) : u32(i32(int16_t(t))); std::memcpy(g + 4 * k, &z_, 4); }
+            }
+            std::memcpy(&v[d], g, 16);
+            return true;
+        }
         case 0x0E617800: { const double a = ca(n, q ? 2 : 0), b = ca(n, q ? 3 : 1); v[d] = {{como<u64>(a), como<u64>(b)}}; return true; }
         case 0x0E616800: { const float a = float(como<double>(v[n].d[0])), b = float(como<double>(v[n].d[1])); const u64 k = u64(como<u32>(b)) << 32 | como<u32>(a); if (q) v[d].d[1] = k; else v[d] = {{k, 0}}; return true; }
         }

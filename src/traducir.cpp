@@ -181,7 +181,7 @@ public:
     std::map<std::string, int> hle_idx;
     Programa(const Imagen& i, const std::vector<Funcion>& f, const Ajustes& a, const Opciones& o) : im(i), fs(f), aj(a), op(o) {
         for (size_t k = 0; k < f.size(); ++k) idx[f[k].ini] = int(k);
-        for (auto& h : a.hle) if (!hle_idx.count(h.second)) hle_idx[h.second] = int(hle.size()), hle.push_back(h.second);
+        for (auto* q : {&a.hle, &a.directa}) for (auto& h : *q) if (!hle_idx.count(h.second)) hle_idx[h.second] = int(hle.size()), hle.push_back(h.second);
     }
     int func(uint32_t d) const { auto it = idx.find(d); return it == idx.end() ? -1 : it->second; }
     bool ajena(int f) const { return f < 0 || aj.ajena(fs[size_t(f)].ini); } // no se sabe qué hará
@@ -358,7 +358,7 @@ private:
     unsigned T() { static const unsigned t[4] = {T0, T1, T2, T3}; if (nt > 3) std::abort(); return t[nt++]; }
     unsigned TV() { return 28 + (nv++ & 3); }
     // A dónde se salta para llegar a la función d. Las que no son de aquí reciben su dirección en T0.
-    int ext(uint32_t d) const { const int t = P.func(d); return t < 0 ? S_INDIRECTO : P.aj.fuera.count(d) ? S_LENTO : S_FIJOS + t; }
+    int ext(uint32_t d) const { if (auto q = P.aj.directa.find(d); q != P.aj.directa.end()) return S_FIJOS + int(P.fs.size()) + P.hle_idx.at(q->second); const int t = P.func(d); return t < 0 ? S_INDIRECTO : P.aj.fuera.count(d) ? S_LENTO : S_FIJOS + t; }
     static uint32_t bit(unsigned r) { return 1u << r; }
 
     // Código apartado: lo que casi nunca se ejecuta va al final de la función.
@@ -1624,6 +1624,10 @@ bool Traductor::resolver(std::vector<Mi>& out) {
 
 std::vector<Mi> Traductor::hacer() {
     std::vector<Mi> out;
+    if (auto h = P.aj.directa.find(f.ini); h != P.aj.directa.end()) { // por puntero se llega aquí
+        a.b_ext(S_FIJOS + int(P.fs.size()) + P.hle_idx.at(h->second));
+        return std::move(a.c);
+    }
     if (auto h = P.aj.hle.find(f.ini); h != P.aj.hle.end()) {
         const int e = S_FIJOS + int(P.fs.size()) + P.hle_idx.at(h->second);
         a.pagina(T1, e);
@@ -1690,6 +1694,7 @@ Resultado traducir(const Imagen& im, const std::vector<Funcion>& fs, const Ajust
     Resultado r;
     r.hle = P.hle;
     r.fuera.assign(aj.fuera.begin(), aj.fuera.end());
+    for (auto& h : aj.directa) r.directa.push_back(h.first);
     r.f.resize(fs.size());
     std::atomic<size_t> sig{0};
     std::mutex m;

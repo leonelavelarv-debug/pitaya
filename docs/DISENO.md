@@ -57,6 +57,7 @@ hle 80004000 mi_funcion     # la sustituye una función de C: void mi_funcion(Pi
 exacta 80004000             # quien la llama lee registros que el convenio da por perdidos
 salta 80004000              # no traducirla
 fuera 80004000              # traducirla, pero llamarla a través del motor, que puede tener otra
+directa 80004000 rutina     # la sustituye una rutina en ensamblador que respeta los registros de Pitaya
 r2 80500000                 # por si no se halla en el arranque
 ```
 
@@ -65,7 +66,7 @@ r2 80500000                 # por si no se halla en el arranque
 - Dividir entre cero da 0, como ARM64. En PowerPC no está definido.
 - Un NaN puede tener otra carga. Las operaciones de simple precisión suponen operandos de simple precisión.
 - El código que se escribe a sí mismo no se detecta.
-- `psq_l` y `psq_st` con enteros, `frsqrte`, `fres` y los registros de la Wii pasan por C, que es lento.
+- Los registros de la Wii pasan por C, que es lento. `frsqrte` y `fres` también, pero guardando pocos registros.
 - No hay interrupciones a mitad de un bucle.
 
 ## Con WiiCompiled
@@ -74,10 +75,14 @@ r2 80500000                 # por si no se halla en el arranque
 `rt/wiicompiled.cpp` hace el paso entre los dos lados:
 
 - **Del motor al juego** (`pit_w_entrar`): copia los enteros de `CpuContext` y f1–f13 como dobles; al volver deja f1–f4.
-- **Del juego al motor** (`pit_lento`): lo mismo al revés. f14–f31 se guardan en la pila, porque mientras tanto puede
+- **Del juego al motor** (`pit_s_lento` y `pit_lento`): lo mismo al revés, con f1–f8. Las nativas se buscan una vez y
+  después se llaman directamente; los desvíos van siempre por el despacho del runtime. f14–f31 se guardan en la pila, porque mientras tanto puede
   correr otro hilo del juego sobre el mismo `PitCtx`.
 - Las funciones marcadas con `fuera` no están en la tabla de punteros y sus llamadas directas también salen por
   `pit_lento`. Son las nativas del runtime y las que se desvían con `--wrap`.
+- Las marcadas con `directa` no salen: activar y desactivar interrupciones eran dos de cada tres salidas en Skyward
+  Sword, y solo cambian un valor. `rt/wiicompiled.S` hace lo mismo que `hle/os/os_interrupt.cpp` en unas 15
+  instrucciones. Si ese archivo del runtime cambia, hay que cambiar esta copia.
 - Registros especiales, `rfi`, `sc` y modos de redondeo: como los trata el traductor de WiiCompiled (`pit_especial`).
 - Al arrancar se compara la lista con el registro del runtime y se avisa de cualquier nativa que falte.
 - `PITAYA_CUENTA=1`: nombra cada función del motor la primera vez que se usa, dice al cerrar cuáles se llaman más y,
@@ -99,6 +104,7 @@ falla, se escribe el error con los registros y la cadena de llamadas, y se cierr
 - `pruebas/nativa.sh`: `programa.c`, compilado de seis maneras y traducido, frente a su ejecución en la PC. El árbitro no
   es el intérprete de Pitaya, que puede tener el mismo error. Incluye formas propias de Metrowerks que clang no usa.
 - `pruebas/motor_cuentas.cpp`: parejas y datos comprimidos, frente a las funciones del runtime de WiiCompiled.
+- `pruebas/directas.cpp`: las rutinas de interrupciones, llamadas de tres maneras, con y sin contexto.
 - `pruebas/comparar.sh`: funciones en C, traducidas como ahora y por Pitaya.
 
 Lo que ejecuta ARM64 en estas pruebas es `pruebas/emulador.hpp`, no un procesador. El banco es lo que confirma el

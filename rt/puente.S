@@ -1,119 +1,6 @@
 // Paso entre el código traducido y C. El reparto de registros está en docs/DISENO.md.
 // x28: contexto. w16, w17, w18: argumentos. x29 puede guardar el regreso de quien llama: se conserva.
-#define PS 464
-#define CA 976
-#define PAR 984
-#define MEM 1056
-
-.macro guardar_ent
-    stp w8, w11, [x28]
-    stp w0, w1, [x28, #12]
-    stp w2, w3, [x28, #20]
-    stp w4, w5, [x28, #28]
-    stp w6, w7, [x28, #36]
-    stp w9, w10, [x28, #44]
-    stp w19, w20, [x28, #92]
-    stp w21, w22, [x28, #100]
-    stp w23, w24, [x28, #108]
-    stp w25, w26, [x28, #116]
-    str w27, [x28, #124]
-    stp w12, w14, [x28, #128]
-    str w13, [x28, #136]
-    str w15, [x28, #CA]
-.endm
-.macro cargar_ent
-    ldp w8, w11, [x28]
-    ldr x16, [x28, #MEM]
-    orr x11, x11, x16
-    ldp w0, w1, [x28, #12]
-    ldp w2, w3, [x28, #20]
-    ldp w4, w5, [x28, #28]
-    ldp w6, w7, [x28, #36]
-    ldp w9, w10, [x28, #44]
-    ldp w19, w20, [x28, #92]
-    ldp w21, w22, [x28, #100]
-    ldp w23, w24, [x28, #108]
-    ldp w25, w26, [x28, #116]
-    ldr w27, [x28, #124]
-    ldp w12, w14, [x28, #128]
-    ldr w13, [x28, #136]
-    ldr w15, [x28, #CA]
-.endm
-.macro dec op
-    \op q0, q1, [x28, #PS]
-    \op q2, q3, [x28, #PS+32]
-    \op q4, q5, [x28, #PS+64]
-    \op q6, q7, [x28, #PS+96]
-    \op q8, q9, [x28, #PS+128]
-    \op q10, q11, [x28, #PS+160]
-    \op q12, q13, [x28, #PS+192]
-    \op q14, q15, [x28, #PS+288]
-    \op q16, q17, [x28, #PS+320]
-    \op q18, q19, [x28, #PS+352]
-    \op q20, q21, [x28, #PS+384]
-    \op q22, q23, [x28, #PS+416]
-    \op q24, q25, [x28, #PS+448]
-    \op q26, q27, [x28, #PS+480]
-.endm
-.macro pila op // los mismos, tal como estén
-    \op q0, q1, [sp, #16]
-    \op q2, q3, [sp, #48]
-    \op q4, q5, [sp, #80]
-    \op q6, q7, [sp, #112]
-    \op q8, q9, [sp, #144]
-    \op q10, q11, [sp, #176]
-    \op q12, q13, [sp, #208]
-    \op q14, q15, [sp, #240]
-    \op q16, q17, [sp, #272]
-    \op q18, q19, [sp, #304]
-    \op q20, q21, [sp, #336]
-    \op q22, q23, [sp, #368]
-    \op q24, q25, [sp, #400]
-    \op q26, q27, [sp, #432]
-.endm
-.macro volatiles op
-    \op x0, x1, [sp, #464]
-    \op x2, x3, [sp, #480]
-    \op x4, x5, [sp, #496]
-.endm
-.macro volatiles2 op
-    \op x6, x7, [x17]
-    \op x8, x9, [x17, #16]
-    \op x10, x11, [x17, #32]
-    \op x12, x13, [x17, #48]
-    \op x14, x15, [x17, #64]
-.endm
-.macro abrir // guarda lo que C puede ensuciar; deja w1, w2 y w3 con los argumentos
-    sub sp, sp, #608
-    stp x29, x30, [sp]
-    pila stp
-    volatiles stp
-    mov w2, w17
-    add x17, sp, #512
-    volatiles2 stp
-    mrs x4, nzcv // ahí puede haber una comparación del juego todavía sin guardar
-    str x4, [sp, #592]
-    mov x0, x28
-    mov w1, w16
-    mov w3, w18
-.endm
-.macro cerrar
-    ldr x17, [sp, #592]
-    msr nzcv, x17
-    add x17, sp, #512
-    volatiles2 ldp
-    volatiles ldp
-    pila ldp
-    ldp x29, x30, [sp]
-    add sp, sp, #608
-    ret
-.endm
-.macro func n
-    .globl \n
-    .type \n, %function
-    .p2align 3
-\n:
-.endm
+#include "macros.inc"
 
     .text
 func pit_s_leer
@@ -145,28 +32,216 @@ func \n
     .type pit_s_io, %function
 pit_s_io:
     b pit_s_escribir
+// Datos comprimidos. w16: dirección; w17: GQR | W << 3. El resultado, o el dato, va en v28.
+// Solo ensucian x16-x18 y v28-v31, y no tocan los indicadores.
+.macro bloque // cada caso ocupa 32 bytes
+    .p2align 5
+.endm
 func pit_s_psq_l
-    abrir
-    bl pit_psq_leer
-    ldr d28, [x28, #PAR]
-    cerrar
+    ldr x18, [x28, #MEM]
+    add x16, x16, x18
+    and x18, x17, #7
+    add x18, x28, x18, lsl #2
+    ldr w18, [x18, #GQR]
+    bfxil w17, w18, #16, #3 // tipo | W << 3
+    sbfx w18, w18, #24, #6
+    mvn w18, w18
+    add w18, w18, #128      // 2^-escala, como decimal
+    lsl w18, w18, #23
+    fmov s29, w18
+    adr x18, 1f
+    add x18, x18, x17, lsl #5
+    br x18
+    bloque
+1:  ldr d28, [x16]          // 0 a 3: decimales
+    rev32 v28.8b, v28.8b
+    ret
+    bloque
+    ldr d28, [x16]
+    rev32 v28.8b, v28.8b
+    ret
+    bloque
+    ldr d28, [x16]
+    rev32 v28.8b, v28.8b
+    ret
+    bloque
+    ldr d28, [x16]
+    rev32 v28.8b, v28.8b
+    ret
+    bloque
+    ldr h28, [x16]          // 4: u8
+    ushll v28.8h, v28.8b, #0
+    ushll v28.4s, v28.4h, #0
+    ucvtf v28.2s, v28.2s
+    fmul v28.2s, v28.2s, v29.s[0]
+    ret
+    bloque
+    ldr s28, [x16]          // 5: u16
+    rev16 v28.8b, v28.8b
+    ushll v28.4s, v28.4h, #0
+    ucvtf v28.2s, v28.2s
+    fmul v28.2s, v28.2s, v29.s[0]
+    ret
+    bloque
+    ldr h28, [x16]          // 6: s8
+    sshll v28.8h, v28.8b, #0
+    sshll v28.4s, v28.4h, #0
+    scvtf v28.2s, v28.2s
+    fmul v28.2s, v28.2s, v29.s[0]
+    ret
+    bloque
+    ldr s28, [x16]          // 7: s16
+    rev16 v28.8b, v28.8b
+    sshll v28.4s, v28.4h, #0
+    scvtf v28.2s, v28.2s
+    fmul v28.2s, v28.2s, v29.s[0]
+    ret
+    // Con W, solo el primero; el segundo vale 1.
+    .rept 4
+    bloque
+    ldr s28, [x16]
+    rev32 v28.8b, v28.8b
+    fmov v30.2s, #1.0
+    ins v28.s[1], v30.s[0]
+    ret
+    .endr
+    bloque
+    ldr b28, [x16]
+    ushll v28.8h, v28.8b, #0
+    ushll v28.4s, v28.4h, #0
+    ucvtf v28.2s, v28.2s
+    fmul v28.2s, v28.2s, v29.s[0]
+    fmov v30.2s, #1.0
+    ins v28.s[1], v30.s[0]
+    ret
+    bloque
+    ldr h28, [x16]
+    rev16 v28.8b, v28.8b
+    ushll v28.4s, v28.4h, #0
+    ucvtf v28.2s, v28.2s
+    fmul v28.2s, v28.2s, v29.s[0]
+    fmov v30.2s, #1.0
+    ins v28.s[1], v30.s[0]
+    ret
+    bloque
+    ldr b28, [x16]
+    sshll v28.8h, v28.8b, #0
+    sshll v28.4s, v28.4h, #0
+    scvtf v28.2s, v28.2s
+    fmul v28.2s, v28.2s, v29.s[0]
+    fmov v30.2s, #1.0
+    ins v28.s[1], v30.s[0]
+    ret
+    bloque
+    ldr h28, [x16]
+    rev16 v28.8b, v28.8b
+    sshll v28.4s, v28.4h, #0
+    scvtf v28.2s, v28.2s
+    fmul v28.2s, v28.2s, v29.s[0]
+    fmov v30.2s, #1.0
+    ins v28.s[1], v30.s[0]
+    ret
+
 func pit_s_psq_st
-    str d28, [x28, #PAR]
+    lsr w18, w16, #25       // hacia los registros de la Wii, por C
+    sub w18, w18, #0x66
+    cbz w18, 9f
+    ldr x18, [x28, #MEM]
+    add x16, x16, x18
+    and x18, x17, #7
+    add x18, x28, x18, lsl #2
+    ldr w18, [x18, #GQR]
+    bfxil w17, w18, #0, #3
+    sbfx w18, w18, #8, #6
+    add w18, w18, #127      // 2^escala
+    lsl w18, w18, #23
+    fmov s29, w18
+    adr x18, 1f
+    add x18, x18, x17, lsl #5
+    br x18
+9:  str d28, [x28, #PAR]
     abrir
     bl pit_psq_escribir
     cerrar
+.macro guarda_psq dec, b, h // tamaños: decimal, de 8 y de 16 bits
+    .rept 4
+    bloque
+    rev32 v28.8b, v28.8b
+    str \dec, [x16]
+    ret
+    .endr
+    bloque
+    fmul v28.2s, v28.2s, v29.s[0]
+    fcvtzu v28.2s, v28.2s
+    uqxtn v28.4h, v28.4s
+    uqxtn v28.8b, v28.8h
+    str \b, [x16]
+    ret
+    bloque
+    fmul v28.2s, v28.2s, v29.s[0]
+    fcvtzu v28.2s, v28.2s
+    uqxtn v28.4h, v28.4s
+    rev16 v28.8b, v28.8b
+    str \h, [x16]
+    ret
+    bloque
+    fmul v28.2s, v28.2s, v29.s[0]
+    movi v30.2s, #0xC3, lsl #24 // -128: lo que no es número da el mínimo
+    fmaxnm v28.2s, v28.2s, v30.2s
+    fcvtzs v28.2s, v28.2s
+    sqxtn v28.4h, v28.4s
+    sqxtn v28.8b, v28.8h
+    str \b, [x16]
+    ret
+    bloque
+    fmul v28.2s, v28.2s, v29.s[0]
+    movi v30.2s, #0xC7, lsl #24 // -32768
+    fmaxnm v28.2s, v28.2s, v30.2s
+    fcvtzs v28.2s, v28.2s
+    sqxtn v28.4h, v28.4s
+    rev16 v28.8b, v28.8b
+    str \h, [x16]
+    ret
+.endm
+    bloque
+1:  guarda_psq d28, h28, s28
+    guarda_psq s28, b28, h28
+
+// Estas dos son cuentas cortas declaradas PIT_HOJA: el propio C conserva x9-x15 y los decimales desde v8.
+.macro hoja fn
+    sub sp, sp, #240
+    stp x29, x30, [sp]
+    mrs x29, nzcv
+    stp x29, x8, [sp, #16]
+    stp x0, x1, [sp, #32]
+    stp x2, x3, [sp, #48]
+    stp x4, x5, [sp, #64]
+    stp x6, x7, [sp, #80]
+    stp q0, q1, [sp, #96]
+    stp q2, q3, [sp, #128]
+    stp q4, q5, [sp, #160]
+    stp q6, q7, [sp, #192]
+    fmov d0, d28
+    bl \fn
+    fmov d28, d0
+    ldp x29, x8, [sp, #16]
+    msr nzcv, x29
+    ldp x0, x1, [sp, #32]
+    ldp x2, x3, [sp, #48]
+    ldp x4, x5, [sp, #64]
+    ldp x6, x7, [sp, #80]
+    ldp q0, q1, [sp, #96]
+    ldp q2, q3, [sp, #128]
+    ldp q4, q5, [sp, #160]
+    ldp q6, q7, [sp, #192]
+    ldp x29, x30, [sp]
+    add sp, sp, #240
+    ret
+.endm
 func pit_s_frsqrte
-    abrir
-    fmov d0, d28
-    bl pit_frsqrte
-    fmov d28, d0
-    cerrar
+    hoja pit_frsqrte
 func pit_s_fres
-    abrir
-    fmov d0, d28
-    bl pit_fres
-    fmov d28, d0
-    cerrar
+    hoja pit_fres
 
 func pit_s_interp
     stp x29, x30, [sp, #-16]!
@@ -204,7 +279,10 @@ func pit_s_hle // x17: función de C
     cargar_ent
     ldp x29, x30, [sp], #16
     ret
-func pit_s_lento // w16: dirección del juego
+    .weak pit_s_lento // rt/wiicompiled.S trae otra, hecha para ese motor
+    .type pit_s_lento, %function
+    .p2align 3
+pit_s_lento: // w16: dirección del juego
     stp x29, x30, [sp, #-16]!
     guardar_ent
     dec stp

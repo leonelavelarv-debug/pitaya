@@ -23,7 +23,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PITAYA_VERSION "0.2.3"
+#define PITAYA_VERSION "0.3.0"
 
 static_assert(offsetof(CpuContext, gpr) == offsetof(PitCtx, gpr) && offsetof(CpuContext, cr) == offsetof(PitCtx, cr) && offsetof(CpuContext, xer) == offsetof(PitCtx, xer) &&
               offsetof(CpuContext, fpscr) == offsetof(PitCtx, fpscr) && offsetof(CpuContext, gqr) == offsetof(PitCtx, gqr), "CpuContext cambió");
@@ -60,7 +60,6 @@ inline void de_motor(PitCtx* c, const CpuContext* m) {
     std::memcpy(c->gqr, m->gqr, sizeof c->gqr);
 }
 // Los decimales cruzan como los de C: un doble por registro. Las parejas no se pasan por registro.
-inline void args_a_motor(const PitCtx* c, CpuContext* m) { for (int k = 1; k < 14; ++k) m->fpr[k].d = c->ps[k][0]; }
 inline void args_de_motor(PitCtx* c, const CpuContext* m) { for (int k = 1; k < 14; ++k) c->ps[k][0] = c->ps[k][1] = m->fpr[k].d; }
 
 const char* nombre(uint32_t d, uint32_t& mas) {
@@ -147,6 +146,18 @@ void vigilar() {
 #else
 void vigilar() {}
 #endif
+
+// Las nativas ya encontradas, para llamarlas sin pasar por el despacho del runtime. Los desvíos (--wrap) y
+// todo lo demás siguen yendo por él.
+struct Nativa { uint32_t clave; void (*entrada)(CpuContext*); }; // clave: dirección + 1
+thread_local Nativa t_nativas[512] __attribute__((tls_model("initial-exec")));
+bool buscar(Nativa& n, uint32_t dir) {
+    if (!dir || !TranslatedFunctionRegistry::IsLookupPublished()) return false;
+    const TranslatedFunctionInfo* i = TranslatedFunctionRegistry::FindByAddressPtr(dir);
+    if (!i || i->kind != FunctionKind::Native || !i->rawCpuInvoker || !ShouldPreserveNonvolatileGprsForRawCpuCall(i)) return false;
+    n = {dir + 1, i->rawCpuInvoker};
+    return true;
+}
 
 // PITAYA_CUENTA=1: cuántas veces se sale hacia cada función del motor. Lo dice al cerrar y cada 16 millones.
 struct Cuenta { uint32_t dir; uint64_t n; };
@@ -280,15 +291,16 @@ void revisar() {
     if (!TranslatedFunctionRegistry::IsLookupPublished()) return;
     g_revisado = true;
     vigilar();
-    uint32_t pasan = 0, propias = 0, faltan = 0;
+    uint32_t pasan = 0, propias = 0, rapidas = 0, faltan = 0;
     for (uint32_t k = 1; k <= pit_lista[0]; ++k) {
         const uint32_t d = pit_lista[k] & ~3u;
         const TranslatedFunctionInfo* i = TranslatedFunctionRegistry::FindByAddressPtr(d);
+        if (pit_lista[k] & 2) { ++rapidas; continue; }
         if (pit_lista[k] & 1) { ++pasan; propias += i && i->kind == FunctionKind::BaseTranslated; continue; }
         if (!i || i->kind == FunctionKind::BaseTranslated) continue;
         if (++faltan <= 40) std::fprintf(stderr, "[pitaya] AVISO: falta «fuera %08X» (%s)\n", d, i->name ? i->name : "");
     }
-    std::fprintf(stderr, "[pitaya] %s: %u funciones; %u pasan por el motor; faltan %u; %u son desvíos\n", PITAYA_VERSION, pit_lista[0], pasan, faltan, propias);
+    std::fprintf(stderr, "[pitaya] %s: %u funciones; %u pasan por el motor; faltan %u; %u son desvíos y %u van por la vía rápida\n", PITAYA_VERSION, pit_lista[0], pasan, faltan, propias, rapidas);
     if (const char* q = std::getenv("PITAYA_CUENTA"); q && *q == '1') {
         g_cuenta = static_cast<Cuenta*>(std::calloc(kCuenta, sizeof(Cuenta)));
         if (g_cuenta) std::atexit(decir_cuenta), retratar();
@@ -320,25 +332,32 @@ void pit_w_entrar(CpuContext* m, const void* funcion) {
     for (int k = 1; k < 5; ++k) m->fpr[k].d = c->ps[k][0];
 }
 
-// El juego llama a una función que es del motor.
+// El juego llama a una función que es del motor. pit_s_lento ya puso a salvo f14-f31.
 void pit_lento(PitCtx* c, uint32_t dir) {
     CpuContext* m = motor(c);
-    double fijos[18][2];
-    std::memcpy(fijos, &c->ps[14], sizeof fijos);
+    uint32_t fijos[18]; // r14-r31: las nativas no los conservan
+    std::memcpy(fijos, c->gpr + 14, sizeof fijos);
     a_motor(c, m);
-    args_a_motor(c, m);
+    for (int k = 1; k < 9; ++k) m->fpr[k].d = c->ps[k][0];
     if (__builtin_expect(g_cuenta != nullptr, 0)) contar(dir);
+    Nativa& n = t_nativas[(dir >> 2) * 2654435761u >> 23];
+    bool directa = n.clave == dir + 1 && TryGetCpuContext() == m;
     try {
-        if (__wrap__Z17InvokeIndirectCpujP10CpuContext) __wrap__Z17InvokeIndirectCpujP10CpuContext(dir, m);
-        else InvokeIndirectCpu(dir, m);
+        if (__builtin_expect(directa, 1)) n.entrada(m);
+        else {
+            directa = buscar(n, dir) && TryGetCpuContext() == m;
+            if (directa) n.entrada(m);
+            else if (__wrap__Z17InvokeIndirectCpujP10CpuContext) __wrap__Z17InvokeIndirectCpujP10CpuContext(dir, m);
+            else InvokeIndirectCpu(dir, m);
+        }
     } catch (const std::exception& e) {
         a_motor(c, m);
         morir(c, "falló la función del motor", dir, e.what());
     }
     c->motor = m;
     de_motor(c, m);
-    args_de_motor(c, m);
-    std::memcpy(&c->ps[14], fijos, sizeof fijos);
+    if (directa) std::memcpy(c->gpr + 14, fijos, sizeof fijos);
+    for (int k = 1; k < 5; ++k) c->ps[k][0] = c->ps[k][1] = m->fpr[k].d;
 }
 
 uint32_t pit_io_leer(PitCtx* c, uint32_t d, uint32_t n) {
@@ -369,8 +388,8 @@ void pit_fatal(PitCtx* c, uint32_t pc, uint32_t w) {
     morir(c, "instrucción imposible en", pc, b);
 }
 #ifndef PIT_PRUEBA // las pruebas comparan con cuentas exactas
-double pit_frsqrte(double v) { return PPC_Frsqrte(v); }
-double pit_fres(double v) { return double(PpcGetPs0Inline(PPC_Fres(PpcPackPairedInline(float(v), float(v))))); }
+PIT_HOJA double pit_frsqrte(double v) { return PPC_Frsqrte(v); }
+PIT_HOJA double pit_fres(double v) { return double(PpcGetPs0Inline(PPC_Fres(PpcPackPairedInline(float(v), float(v))))); }
 #endif
 
 // Lo que el runtime hace a su manera; igual que su traductor.

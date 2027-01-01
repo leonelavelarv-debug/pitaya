@@ -23,6 +23,8 @@ echo "programa en C, frente a esta PC:"; bash pruebas/nativa.sh || mal "programa
 if [ -n "${WC:-}" ]; then
   bash pruebas/wc.sh "$WC" "$T" || mal "rt/wiicompiled.cpp no compila"
   "$T/cuentas" || mal "cuentas distintas a las del runtime"
+  g++ -std=c++17 -O2 -pthread -w pruebas/directas.cpp src/ppc.cpp src/imagen.cpp src/traducir.cpp src/orden.cpp src/elf.cpp rt/interprete.cpp -o "$T/directas"
+  "$T/directas" "$T" || mal "interrupciones distintas a las del runtime"
   for m in "0x1000000000 guardar wc" "0x1000000000 todo wc"; do echo "base y modo: $m"; "$T/azar" "$T" "$S" "$N" $m || mal "programas al azar"; S=$((S + N)); done
 fi
 echo "TODO BIEN"

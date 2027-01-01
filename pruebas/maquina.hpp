@@ -98,10 +98,13 @@ public:
 private:
     uint8_t* G;
     void gancho_wc(emu::Cpu& k, unsigned n) {
+        // f18-f31 siguen en sus registros: pit_s_lento solo los guarda en la pila. Aquí hacen falta para el intérprete.
+        if (n == 20) for (int f = 18; f < 32; ++f) std::memcpy(suyo->ps[f], &k.v[f - 4], 16);
         const uint64_t a0 = k.x[0], a1 = k.x[1], a2 = k.x[2];
         const double d0 = emu::como<double>(k.v[0].d[0]);
-        for (int r = 0; r < 19; ++r) k.x[r] = 0xBAD00000000ull + unsigned(r);
-        for (int r = 0; r < 32; ++r) { if (r < 8 || r > 15) k.v[r].d[0] = 0x7FF8BAD000000000ull; k.v[r].d[1] = 0x7FF8BAD000000000ull; }
+        const bool hoja = n == 4 || n == 5; // PIT_HOJA: conserva casi todo
+        for (int r = 0; r < (hoja ? 9 : 19); ++r) k.x[r] = 0xBAD00000000ull + unsigned(r);
+        for (int r = 0; r < (hoja ? 8 : 32); ++r) { if (r < 8 || r > 15) k.v[r].d[0] = 0x7FF8BAD000000000ull; k.v[r].d[1] = 0x7FF8BAD000000000ull; }
         k.N = !k.N, k.Z = !k.Z, k.C = !k.C, k.V = !k.V;
         if (k.x[31] % 16) { k.falla("pila sin alinear"); return; }
         PitCtx* p = real<PitCtx>(a0);
@@ -132,8 +135,9 @@ private:
         const uint64_t a0 = k.x[0], a1 = k.x[1], a2 = k.x[2], a3 = k.x[3];
         if (wc) return gancho_wc(k, n);
         const double d0 = emu::como<double>(k.v[0].d[0]);
-        for (int r = 0; r < 19; ++r) k.x[r] = 0xBAD00000000ull + unsigned(r);
-        for (int r = 0; r < 32; ++r) { if (r < 8 || r > 15) k.v[r].d[0] = 0x7FF8BAD000000000ull; k.v[r].d[1] = 0x7FF8BAD000000000ull; }
+        const bool hoja = n == 4 || n == 5; // PIT_HOJA: conserva casi todo
+        for (int r = 0; r < (hoja ? 9 : 19); ++r) k.x[r] = 0xBAD00000000ull + unsigned(r);
+        for (int r = 0; r < (hoja ? 8 : 32); ++r) { if (r < 8 || r > 15) k.v[r].d[0] = 0x7FF8BAD000000000ull; k.v[r].d[1] = 0x7FF8BAD000000000ull; }
         k.N = !k.N, k.Z = !k.Z, k.C = !k.C, k.V = !k.V;
         if (k.x[31] % 16) { k.falla("pila sin alinear"); return; }
         if (n < 8 && n != 4 && n != 5 && a0 != kCtx) { k.falla("contexto equivocado"); return; }
@@ -161,6 +165,6 @@ inline uint8_t* memoria_juego() { // 4 GB reservados; solo ocupa lo que se toca
     return p == MAP_FAILED ? nullptr : static_cast<uint8_t*>(p);
 }
 inline bool enlazar(const std::string& obj, const std::string& elf, const std::string& dir, bool cola = false, bool wc = false) {
-    const std::string q = "ld.lld -static -e pit_entrar --image-base=0x7E00000000 -o " + elf + " " + obj + " " + dir + "/puente.o " + dir + (wc ? "/motor.o " + dir + "/wiicompiled.o --unresolved-symbols=ignore-all" : "/ganchos.o") + (cola ? " " + dir + "/cola.o " + dir + "/cola_datos.o" : "");
+    const std::string q = "ld.lld -static -e pit_entrar --image-base=0x7E00000000 -o " + elf + " " + obj + " " + dir + "/puente.o " + dir + (wc ? "/motor.o " + dir + "/wiicompiled.o " + dir + "/salidas.o --unresolved-symbols=ignore-all" : "/ganchos.o") + (cola ? " " + dir + "/cola.o " + dir + "/cola_datos.o" : "");
     return std::system(q.c_str()) == 0;
 }

@@ -23,6 +23,11 @@ typedef struct PitCtx {
 } PitCtx;
 
 // puente.S usa estos números.
+#if defined(__clang__) && defined(__aarch64__)
+#define PIT_HOJA __attribute__((preserve_all)) // puente.S cuenta con ello: clang 17 o posterior
+#else
+#define PIT_HOJA
+#endif
 #ifdef __cplusplus
 static_assert(offsetof(PitCtx, ps) == 464 && offsetof(PitCtx, ca) == 976 && offsetof(PitCtx, par) == 984 && offsetof(PitCtx, mem) == 1056 && offsetof(PitCtx, motor) == 1064 && offsetof(PitCtx, cola_aparte) == 1072 && sizeof(PitCtx) == 1080, "cambió el contexto");
 extern "C" {
@@ -33,8 +38,8 @@ void pit_io_escribir(PitCtx*, uint32_t dir, uint32_t bytes, uint32_t valor);
 void pit_lento(PitCtx*, uint32_t destino);       // función que no está traducida
 uint64_t pit_tiempo(PitCtx*);                    // registro TB
 void pit_fatal(PitCtx*, uint32_t pc, uint32_t palabra);
-double pit_frsqrte(double);
-double pit_fres(double);
+PIT_HOJA double pit_frsqrte(double);
+PIT_HOJA double pit_fres(double);
 
 // Opcional: instrucciones que el motor atiende a su manera (registros especiales…). 1 si ya está hecha.
 int pit_especial(PitCtx*, uint32_t pc, uint32_t palabra);

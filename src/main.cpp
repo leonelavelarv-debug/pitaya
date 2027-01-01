@@ -13,7 +13,7 @@ static void ayuda() {
         "  pitaya main.dol -o juego.o [opciones]\n\n"
         "  --simbolos symbols.txt     funciones, en el formato de dtk o MAP_rels.txt; se repite. Sin esto las busca\n"
         "  --desconocidas lista.txt   guarda las palabras que no son PowerPC\n"
-        "  --ajustes juego.txt        hle, exacta, salta, fuera, r2, r13 (ver docs/DISENO.md)\n"
+        "  --ajustes juego.txt        hle, directa, exacta, salta, fuera, r2, r13 (ver docs/DISENO.md)\n"
         "  --modulo DIR:archivo       código ya enlazado en esa dirección (hexadecimal); se repite\n"
         "  --datos DIR:archivo        datos ya enlazados; ayudan a hallar funciones y tablas\n"
         "  --orden lista.txt          funciones que van juntas al principio (func_XXXXXXXX o la dirección)\n"

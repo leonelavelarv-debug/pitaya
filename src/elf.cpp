@@ -108,10 +108,12 @@ bool escribir_elf(const std::string& ruta, const Imagen& im, Resultado& r, const
         for (uint32_t x : q) ro.p(x);
     }
 
-    // Qué hay aquí, para que el motor lo compruebe: cuántas y sus direcciones, con 1 las que pasan por él.
+    // Qué hay aquí, para que el motor lo compruebe: cuántas y sus direcciones, con 1 las que pasan por él y con 2
+    // las que atiende una rutina propia.
     const uint64_t lista = ro.v.size();
     ro.p(uint32_t(N));
-    for (auto& f : r.f) ro.p(f.ini | uint32_t(fuera.count(f.ini)));
+    const std::set<uint32_t> directa(r.directa.begin(), r.directa.end());
+    for (auto& f : r.f) ro.p(f.ini | uint32_t(fuera.count(f.ini)) | 2u * uint32_t(directa.count(f.ini)));
     const uint64_t lugares = ro.v.size(); // y dónde quedó cada una, para decir en cuál falló algo
     for (auto& f : r.f) ro.p(f.pos);
     ro.p(pos);

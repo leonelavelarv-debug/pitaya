@@ -522,6 +522,9 @@ int main(int n, char** v) {
             separa(ia, qa); separa(ib, qb);
             if (qa != qb) raro("cola gráfica: " + std::to_string(qa.size()) + " / " + std::to_string(qb.size()) + " bytes");
         }
+        // Como en la memoria: la carga de un NaN depende del procesador (esta referencia corre en x86).
+        for (size_t k = 0; k < ia.size() && k < ib.size(); ++k)
+            if (ia[k].que == 'e' && ia[k].n == 4 && (ia[k].v & 0x7FFFFFFF) > 0x7F800000 && (ib[k].v & 0x7FFFFFFF) > 0x7F800000) ib[k].v = ia[k].v;
         if (!(ia == ib)) raro("accesos al hardware: " + std::to_string(ia.size()) + " / " + std::to_string(ib.size()));
         for (uint32_t d = kDat; d < kTab && bien; d += 4) {
             uint32_t x, y;

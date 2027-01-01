@@ -27,7 +27,8 @@ struct Codigo {
 
 struct Resultado {
     std::vector<Codigo> f;
-    std::vector<uint32_t> fuera; // no van en la tabla de llamadas por puntero
+    std::vector<uint32_t> fuera;   // no van en la tabla de llamadas por puntero
+    std::vector<uint32_t> directa; // las atiende una rutina propia
     std::vector<std::string> hle; // símbolos S_FIJOS + funciones + k
     uint64_t guest = 0, host = 0, nativas = 0, interpretadas = 0;
     std::map<std::string, uint64_t> raras;

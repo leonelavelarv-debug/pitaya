@@ -40,7 +40,8 @@ _ZN12MemoryInline22g_fullReadablePageBiasE: .space 1 << 20
 _ZN12MemoryInline22g_fullWritablePageBiasE: .space 1 << 20
 _ZN12MemoryInline26g_sparseWritablePageTablesE: .space 1 << 20
 contexto_wc: .space 480
-    .globl stderr, _ZN9RecompMod27g_executableWriteGuardPagesE, kMkwGuestRegion
+    .globl _ZN13OsHleInternal20g_interrupts_enabledE, stderr, _ZN9RecompMod27g_executableWriteGuardPagesE, kMkwGuestRegion
+_ZN13OsHleInternal20g_interrupts_enabledE: .space 16
 stderr: .space 16
 kMkwGuestRegion: .space 16
 _ZN9RecompMod27g_executableWriteGuardPagesE: .space 1 << 20

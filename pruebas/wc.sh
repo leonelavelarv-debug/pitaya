@@ -12,7 +12,7 @@ for f in stubs stubs-32 stubs-64; do : > "$T/enc/gnu/$f.h"; done
 V="$(ls /usr/include/c++ | sort -V | tail -1)"; H="$(gcc -dumpmachine)"
 clang++ --target=aarch64-linux-gnu -mcpu=cortex-a53 -fno-pic -fno-stack-protector -U_FORTIFY_SOURCE -mno-outline-atomics -I"$T/enc" -isystem "/usr/include/c++/$V" -isystem "/usr/include/$H/c++/$V" -isystem "/usr/include/$H" \
   -std=c++20 -O2 -ffp-contract=off -DPIT_PRUEBA -DTARGET_PC -DMKW_TRANSLATED_GUEST_REGION=0 -I"$WC/runtime/include" -I"$WC/runtime/src" -c rt/wiicompiled.cpp -o "$T/wiicompiled.o"
-clang --target=aarch64-linux-gnu -c pruebas/motor.S -o "$T/motor.o"
+clang --target=aarch64-linux-gnu -c pruebas/motor.S -o "$T/motor.o"; clang --target=aarch64-linux-gnu -c rt/wiicompiled.S -o "$T/salidas.o"
 # Y las cuentas del runtime, para compararlas en la PC (pruebas/motor_cuentas.cpp).
 clang++ -std=c++20 -O1 -w -mfma -msse4.1 -ffp-contract=off -fno-pie -no-pie -fuse-ld=lld -ffunction-sections -fdata-sections -Wl,--gc-sections -DTARGET_PC -DMKW_TRANSLATED_GUEST_REGION=0 \
   -I"$WC/runtime/include" -I"$WC/runtime/src" pruebas/motor_cuentas.cpp rt/interprete.cpp src/ppc.cpp "$WC/runtime/src/ppc_quantized.cpp" -o "$T/cuentas"
